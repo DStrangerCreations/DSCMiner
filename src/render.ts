@@ -265,9 +265,19 @@ export class Renderer {
   // ---------------------------------------------------------------- the shops, in a 1940s style
 
   private building(b: Building, x: number, ground: number, night: number) {
+    const bw0 = (b.c1 - b.c0 + 1) * this.ts;
+    if (x > this.w || x + bw0 < 0 || ground < 0) return;
+    // the shops are drawn at 85% of their plot, standing on the ground in the middle of it
+    const k = 0.85;
+    this.g.save();
+    this.g.translate(x + (bw0 * (1 - k)) / 2, ground);
+    this.g.scale(k, k);
+    this.drawBuilding(b, 0, 0, night, bw0);
+    this.g.restore();
+  }
+
+  private drawBuilding(b: Building, x: number, ground: number, night: number, bw: number) {
     const { g, ts } = this;
-    const bw = (b.c1 - b.c0 + 1) * ts;
-    if (x > this.w || x + bw < 0 || ground < 0) return;
     const glow = (wx: number, wy: number, ww: number, wh: number) => {
       // windows are dark by day and light up warmly at night
       g.fillStyle = night > 0.2 ? `rgba(255,${200 + 30 * night},${120 + 40 * night},${0.5 + night * 0.5})` : "#2b3442";

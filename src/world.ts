@@ -61,15 +61,15 @@ export interface Building { key: BuildingKey; name: string; c0: number; c1: numb
 /** The concrete platform with the shops sits in the middle, with as much mine to the left as to the right. */
 const PAD_W = 37;
 export const PAD0 = Math.floor((W - PAD_W) / 2), PAD1 = PAD0 + PAD_W - 1;
-/** Shops on the surface (tile columns c0..c1), placed on the platform. */
+/** Shops on the surface (tile columns c0..c1), placed on the platform, left to right. */
 export const BUILDINGS: Building[] = [
-  { key: "fuel", name: "Fuel Station", c0: PAD0 + 2, c1: PAD0 + 6 },
+  { key: "paint", name: "Paint Shop", c0: PAD0 + 2, c1: PAD0 + 6 },
   { key: "market", name: "Market", c0: PAD0 + 10, c1: PAD0 + 15 },
-  { key: "paint", name: "Paint Shop", c0: PAD0 + 19, c1: PAD0 + 23 },
-  { key: "garage", name: "Garage", c0: PAD0 + 27, c1: PAD0 + 34 },
+  { key: "garage", name: "Garage", c0: PAD0 + 19, c1: PAD0 + 26 },
+  { key: "fuel", name: "Fuel Station", c0: PAD0 + 30, c1: PAD0 + 34 },
 ];
 /** You start, and respawn, in front of the garage door. */
-export const SPAWN_COL = PAD0 + 30;
+export const SPAWN_COL = PAD0 + 22;
 /** The teleport home puts you right in the market's doorway. */
 export const MARKET_DOOR = PAD0 + 12;
 
