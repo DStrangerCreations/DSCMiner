@@ -23,18 +23,19 @@ const STOCK = { hull: "#5f6b46", turret: "#6f7480", drum: "#7a8268" };
 
 /** Draws the tank centred on (cx, cy); `u` is one tile in pixels. The body fits in one tile. */
 export function drawTank(g: CanvasRenderingContext2D, cx: number, cy: number, u: number, L: TankLook) {
-  g.save();
-  g.translate(cx, cy);
-  g.rotate(L.angle);
+  // the body is drawn a bit smaller than a tile, the drill a bit bigger, so the drill stands out
+  const S = 0.86;
   const fromAbove = Math.abs(Math.sin(L.angle)) > 0.7;
+  g.save();
+  // seen from the side, lower the smaller body so the tracks rest on the floor of the tile
+  g.translate(cx, cy + (fromAbove ? 0 : (0.5 - 0.42 * S) * u));
+  g.rotate(L.angle);
   // facing left: mirror vertically after rotating, so the turret stays on top
   if (!fromAbove && Math.cos(L.angle) < -0.01) g.scale(1, -1);
   g.scale(u, u);
   g.lineJoin = "round";
   g.lineCap = "round";
 
-  // the body is drawn a bit smaller than a tile, the drill a bit bigger, so the drill stands out
-  const S = 0.86;
   g.save();
   g.scale(S, S);
   if (fromAbove) topView(g, L);
