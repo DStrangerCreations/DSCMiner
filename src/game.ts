@@ -15,8 +15,12 @@ export const DIRS: Record<Dir, [number, number]> = { left: [-1, 0], right: [1, 0
 export interface Input { dir: Dir | null; up: boolean }
 export interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number; grav: number }
 export interface Floater { x: number; y: number; text: string; color: string; life: number }
+/** One inventory slot: a stack of the same item. */
+export interface Stack { id: ItemId; n: number }
+/** Stack slots in the inventory (3 rows of 10). How much you can carry is counted in items, not stacks. */
+export const STACK_SLOTS = 30;
 export interface SaveData {
-  v: 1; seed: number; money: number; levels: Levels; inv: ItemId[];
+  v: 1; seed: number; money: number; levels: Levels; slots?: (Stack | null)[]; inv?: ItemId[];
   fuel: number; hull: number; x: number; y: number; world: string;
 }
 interface Move { dc: number; dr: number; p: number; fall: boolean }
@@ -27,7 +31,7 @@ export class Game {
   world!: World;
   money!: number;
   levels!: Levels;
-  inv!: ItemId[];
+  slots!: (Stack | null)[];
   fuel!: number;
   hull!: number;
   /** The tile the tank is in (or moving out of). */
@@ -62,7 +66,7 @@ export class Game {
     this.world = new World(seed);
     this.money = START_MONEY;
     this.levels = { drill: 0, armor: 0, tank: 0, cargo: 0 };
-    this.inv = [];
+    this.slots = emptySlots();
     this.fuel = TANK_LITERS[0];
     this.hull = HULL.max;
     this.stranded = false;
@@ -78,7 +82,12 @@ export class Game {
     this.money = s.money;
     const l: Partial<Levels> = s.levels ?? {};
     this.levels = { drill: l.drill ?? 0, armor: l.armor ?? 0, tank: l.tank ?? 0, cargo: l.cargo ?? 0 };
-    this.inv = s.inv.filter((id) => id in ITEMS);
+    this.slots = emptySlots();
+    if (Array.isArray(s.slots)) {
+      s.slots.slice(0, STACK_SLOTS).forEach((st, i) => {
+        if (st && st.id in ITEMS && st.n > 0) this.slots[i] = { id: st.id, n: Math.floor(st.n) };
+      });
+    } else for (const id of s.inv ?? []) if (id in ITEMS) this.addItem(id); // older saves: a flat list
     this.fuel = s.fuel;
     this.hull = Math.max(1, s.hull);
     this.col = Math.floor(s.x + 0.5);
@@ -88,7 +97,7 @@ export class Game {
 
   toSave(): SaveData {
     return {
-      v: 1, seed: this.world.seed, money: this.money, levels: { ...this.levels }, inv: [...this.inv],
+      v: 1, seed: this.world.seed, money: this.money, levels: { ...this.levels }, slots: this.slots.map((st) => (st ? { ...st } : null)),
       fuel: this.fuel, hull: this.hull, x: this.col, y: this.row, world: toBase64(this.world.tiles),
     };
   }
@@ -281,40 +290,81 @@ export class Game {
 
   private collect(item: ItemId | null, x: number, y: number) {
     if (!item) return;
-    if (this.inv.length >= this.cargoCap) {
+    if (this.carried >= this.cargoCap) {
       if (this.time - this.warned.full > 2.5) {
         this.warned.full = this.time;
         this.onToast("Cargo full! Press I to drop some rocks.", "warn");
       }
       return;
     }
-    this.inv.push(item);
+    this.addItem(item);
     const def = ITEMS[item];
     if (def.kind !== "rock") this.floaters.push({ x, y, text: `+${def.name}`, color: def.color, life: 1.4 });
   }
 
   // ---------------------------------------------------------------- cargo & shops
 
+  /** Total number of items carried (this is what the cargo hold limits). */
+  get carried() {
+    return this.slots.reduce((s, st) => s + (st?.n ?? 0), 0);
+  }
+
+  /** Puts an item on its stack, or on the first free slot. */
+  private addItem(id: ItemId) {
+    const st = this.slots.find((x) => x?.id === id);
+    if (st) st.n++;
+    else {
+      const i = this.slots.indexOf(null);
+      if (i >= 0) this.slots[i] = { id, n: 1 };
+    }
+  }
+
+  /** A few colours of what is in the hopper, for drawing the ore pile. */
+  cargoColors(): string[] {
+    return this.slots.flatMap((st) => (st ? Array(Math.min(st.n, 2)).fill(ITEMS[st.id].color) : [])).slice(0, 6);
+  }
+
   /** Items in the tank grouped by type, cheapest first. */
   counts(): [ItemId, number][] {
     const m = new Map<ItemId, number>();
-    for (const id of this.inv) m.set(id, (m.get(id) ?? 0) + 1);
+    for (const st of this.slots) if (st) m.set(st.id, (m.get(st.id) ?? 0) + st.n);
     return ITEM_ORDER.filter((id) => m.has(id)).map((id) => [id, m.get(id)!]);
   }
 
   cargoValue() {
-    return this.inv.reduce((s, id) => s + ITEMS[id].value, 0);
+    return this.slots.reduce((s, st) => s + (st ? st.n * ITEMS[st.id].value : 0), 0);
   }
 
-  /** Throws away the item in inventory slot i. */
-  dropAt(i: number): ItemId | null {
-    return this.inv.splice(i, 1)[0] ?? null;
+  /** Throws away `amount` items from slot i (all of them when left out). */
+  drop(i: number, amount?: number): Stack | null {
+    const st = this.slots[i];
+    if (!st) return null;
+    const n = Math.max(1, Math.min(st.n, Math.floor(amount ?? st.n)));
+    st.n -= n;
+    if (st.n <= 0) this.slots[i] = null;
+    return { id: st.id, n };
+  }
+
+  /** Moves a stack to another slot: swaps with what is there, or merges the same item. */
+  moveSlot(from: number, to: number) {
+    if (from === to) return;
+    const a = this.slots[from], b = this.slots[to];
+    if (a && b && a.id === b.id) {
+      b.n += a.n;
+      this.slots[from] = null;
+    } else {
+      this.slots[from] = b;
+      this.slots[to] = a;
+    }
   }
 
   sell(id?: ItemId): number {
-    const sold = this.inv.filter((x) => !id || x === id);
-    const total = sold.reduce((s, x) => s + ITEMS[x].value, 0);
-    this.inv = id ? this.inv.filter((x) => x !== id) : [];
+    let total = 0;
+    this.slots = this.slots.map((st) => {
+      if (!st || (id && st.id !== id)) return st;
+      total += st.n * ITEMS[st.id].value;
+      return null;
+    });
     this.money += total;
     return total;
   }
@@ -361,7 +411,7 @@ export class Game {
   /** Out of fuel: a tow truck pulls you to the garage. You lose your cargo and pay a fee. */
   tow() {
     this.money -= this.towFee();
-    this.inv = [];
+    this.slots = emptySlots();
     this.fuel = Math.max(this.fuel, this.tank * 0.3);
     this.stranded = false;
     this.outTimer = 0;
@@ -370,7 +420,7 @@ export class Game {
 
   /** Destroyed: you respawn at the garage with a patched-up hull, but the cargo is gone. */
   respawn() {
-    this.inv = [];
+    this.slots = emptySlots();
     this.hull = HULL.max;
     this.fuel = Math.max(this.fuel, this.tank * 0.3);
     this.stranded = false;
@@ -378,3 +428,5 @@ export class Game {
     this.toSpawn();
   }
 }
+
+const emptySlots = (): (Stack | null)[] => new Array(STACK_SLOTS).fill(null);

@@ -105,9 +105,9 @@ button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
 .slot.gem span { color: #b7f3ff; }
 .slot.dragging { opacity: .25; }
 /* the item under the pointer while dragging; red when letting go would throw it away */
-.ghost { position: fixed; left: 0; top: 0; width: 56px; height: 56px; z-index: 50; pointer-events: none; border-radius: 10px;
+.drag-ghost { position: fixed; left: 0; top: 0; width: 56px; height: 56px; z-index: 50; pointer-events: none; border-radius: 10px;
   background: #232a3d center / 74% no-repeat; image-rendering: pixelated; border: 2px solid var(--blue); box-shadow: 0 10px 30px #000a; }
-.ghost.trash { border-color: var(--red); background-color: #4a1d22; }
+.drag-ghost.trash { border-color: var(--red); background-color: #4a1d22; }
 .lead .hint { display: block; margin-top: 4px; font-size: 13px; }
 .lead .worth { color: var(--yellow); }
 .save-card { display: grid; gap: 4px; margin: 16px auto 0; max-width: 430px; padding: 12px 14px; border-radius: 12px;
@@ -142,3 +142,34 @@ button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
   .cards { grid-template-columns: 1fr; }
   .keys { display: none; }
 }
+
+/* inventory: 3 rows of 10 stack slots */
+.panel { position: relative; }
+.slots { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+.slot { position: relative; }
+.slot .n { position: absolute; top: 4px; right: 6px; font: 800 13px/1 ui-monospace, monospace; color: #fff;
+  text-shadow: 0 1px 0 #000, 0 0 4px #000; pointer-events: none; }
+.hint { color: var(--dim); font-size: 13px; margin: 12px 0 0; }
+/* right-click menu on a stack */
+.ctx { position: absolute; z-index: 5; min-width: 190px; display: grid; gap: 8px; padding: 10px; border-radius: 12px;
+  background: #0f1220; border: 1px solid var(--blue); box-shadow: 0 16px 40px #000c; }
+.ctx b { font-size: 13px; }
+.ctx .amount { display: grid; gap: 6px; font-size: 13px; color: var(--dim); }
+.ctx input[type=number] { width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; }
+.ctx input[type=range] { width: 100%; accent-color: var(--blue); }
+.ctx .row { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* pause menu and title screen: buttons stacked in the middle */
+.stack { display: grid; gap: 10px; width: min(260px, 100%); margin: 8px auto 4px; }
+.stack button { padding: 11px 16px; font-weight: 700; }
+.panel.is-menu { width: min(380px, 100%); }
+.intro .stack { margin-top: 18px; }
+
+/* options: key bindings */
+.sub { margin: 4px 0 10px; font-size: 16px; }
+.binds { width: 100%; border-collapse: collapse; }
+.binds td { padding: 6px 4px; border-top: 1px solid var(--line); }
+.binds td:last-child { text-align: right; }
+.binds .dim { color: var(--dim); font-size: 13px; }
+.bind { min-width: 110px; font: 700 14px ui-monospace, monospace; }
+.bind.waiting { border-color: var(--yellow); color: var(--yellow); animation: blink .8s steps(2) infinite; }

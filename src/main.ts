@@ -4,6 +4,7 @@ import { Game, type Dir } from "./game";
 import { Renderer } from "./render";
 import { UI } from "./ui";
 import { loadSave, writeSave } from "./save";
+import { actionFor } from "./keys";
 
 const saved = loadSave();
 const game = new Game(saved);
@@ -16,27 +17,31 @@ const ui = new UI(game, document.getElementById("ui")!, save, () => {
 game.onToast = (msg, tone) => ui.toast(msg, tone);
 game.onStranded = (why) => ui.open("rescue", why);
 
-const KEYS: Record<string, Dir> = {
-  w: "up", arrowup: "up", a: "left", arrowleft: "left", s: "down", arrowdown: "down", d: "right", arrowright: "right",
+/** The driving direction a key is bound to (see keys.ts; players can rebind them in Options). */
+const dirFor = (key: string): Dir | null => {
+  const a = actionFor(key);
+  return a === "up" || a === "down" || a === "left" || a === "right" ? a : null;
 };
 // held direction keys in the order they were pressed: the last one wins
 let held: Dir[] = [];
 
 addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
-  if (!e.repeat && ui.handleKey(k)) {
+  // let the browser keep its own shortcuts (reload, dev tools, …)
+  if (e.ctrlKey || e.metaKey) return;
+  if (ui.handleKey(k, e.repeat)) {
     held = [];
     e.preventDefault();
     return;
   }
-  const dir = KEYS[k];
-  if (dir && !ui.isOpen()) {
+  const dir = dirFor(k);
+  if (dir) {
     if (!held.includes(dir)) held.push(dir);
     e.preventDefault();
   }
 });
 addEventListener("keyup", (e) => {
-  const dir = KEYS[e.key.toLowerCase()];
+  const dir = dirFor(e.key.toLowerCase());
   if (dir) held = held.filter((d) => d !== dir);
 });
 addEventListener("blur", () => (held = []));

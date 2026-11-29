@@ -1,7 +1,6 @@
 // Draws the world, the shops, the cart, particles and the underground darkness.
 import { drawTank } from "./tank";
 import { DIRS, type Dir, type Game } from "./game";
-import { ITEMS } from "./items";
 import { crackTex, grassTex, materialTex, oreTex, wallTex } from "./textures";
 import { AIR, BUILDINGS, DIRT, H, ORE0, SURF, W, materialAt, type Building } from "./world";
 import { clamp } from "./util";
@@ -83,7 +82,7 @@ export class Renderer {
     if (!game.stranded || game.hull > 0) {
       drawTank(g, cx, cy, ts, {
         ...game.levels, angle: this.angle, spin: game.spin, track: game.track,
-        fill: game.inv.length / game.cargoCap, fillColors: game.inv.slice(-6).map((id) => ITEMS[id].color),
+        fill: game.carried / game.cargoCap, fillColors: game.cargoColors(),
         fuel: game.fuel / game.tank,
       });
     }
