@@ -12,6 +12,9 @@ npm run dev
 
 Production build: `npm run build` (output in `dist/`).
 
+Play online: **https://dscminer.web.app**. It installs as an app (desktop and phone) and keeps working offline.
+Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer`).
+
 ## Controls
 
 - `WASD`: drive and drill in four directions (drive into rock to drill through it)
@@ -39,6 +42,13 @@ All balance numbers (prices, wear, fuel, drill speed) live in `src/config.ts`.
 Progress is saved automatically in the browser (localStorage), or with Esc → Save game. When you open the game you
 choose Continue or New game. During development you can add `?nosave` to the URL to play without overwriting your save.
 
+## Cloud saves
+
+Sign in with Google (title screen or Options) and your save goes to Firestore (`saves/{uid}`, only readable and writable
+by you, see `firestore.rules`). It uploads on Save game, after purchases and with the 5-minute autosave. Offline the
+game saves on the device and Firestore uploads the save once you are back online. On phones and tablets an on-screen
+direction pad and buttons appear.
+
 ## Project layout
 
 | File | What it does |
@@ -50,4 +60,7 @@ choose Continue or New game. During development you can add `?nosave` to the URL
 | `src/textures.ts` | Pixel-art textures for rock, ore and cut gems, and the item icons |
 | `src/ui.ts` | HUD and panels: title, pause menu, options, garage, market, fuel station, inventory |
 | `src/keys.ts`, `src/settings.ts` | Key bindings and display settings, saved in the browser |
+| `src/cloud.ts` | Google sign-in and cloud saves (Firebase) |
+| `src/touch.ts` | On-screen controls for touch screens |
+| `public/sw.js` | Service worker that stores the game for offline play |
 | `src/config.ts` | Balance numbers |

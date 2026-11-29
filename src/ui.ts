@@ -6,7 +6,8 @@ import {
 } from "./config";
 import { ACHIEVEMENTS, type AchievementDef } from "./achievements";
 import { drawBanner } from "./banner";
-import type { Game, Mode, Tone, ToolId } from "./game";
+import type { CloudUser } from "./cloud";
+import type { Game, Mode, SaveData, Tone, ToolId } from "./game";
 import { loadHighscores } from "./highscores";
 import { ITEMS, type ItemId } from "./items";
 import { ACTIONS, actionFor, bind, keyLabel, keys, resetKeys, type Action } from "./keys";
@@ -18,9 +19,9 @@ import { DEPTH, LAYERS } from "./world";
 import { money } from "./util";
 
 export type PanelKind =
-  | "garage" | "market" | "fuel" | "paint" | "inventory" | "rescue" | "menu" | "options" | "achievements" | "newgame";
-/** Why the game is saved: by hand, after a purchase, or quietly (local only). */
-export type SaveReason = "manual" | "shop" | "local";
+  | "garage" | "market" | "fuel" | "paint" | "inventory" | "rescue" | "menu" | "options" | "achievements" | "newgame" | "cloud";
+/** Why the game is saved: by hand, after a purchase, the 5-minute autosave, or quietly (this device only). */
+export type SaveReason = "manual" | "shop" | "auto" | "local";
 
 const $ = <T extends HTMLElement>(root: ParentNode, sel: string) => root.querySelector(sel) as T;
 const TOOL_INFO: Record<ToolId, string> = {
@@ -33,6 +34,10 @@ export interface UIHooks {
   save: (why: SaveReason) => void;
   newGame: (mode: Mode) => void;
   toTitle: () => void;
+  signIn: () => void;
+  signOut: () => void;
+  loadCloud: (s: SaveData) => void;
+  keepLocal: () => void;
 }
 
 export class UI {
@@ -58,6 +63,9 @@ export class UI {
   private capture: Action | null = null;
   /** Right-click menu on an inventory stack. */
   private ctx: { i: number; x: number; y: number; ask: boolean } | null = null;
+  private user: CloudUser | null = null;
+  /** A cloud save waiting for the player to choose between it and this device's save. */
+  private cloudSave: SaveData | null = null;
 
   constructor(private game: Game, root: HTMLElement, private hooks: UIHooks) {
     root.innerHTML = `
@@ -101,7 +109,7 @@ export class UI {
   }
 
   isOpen() { return this.kind !== null || this.titleOpen; }
-  private closable() { return this.kind !== "rescue"; }
+  private closable() { return this.kind !== "rescue" && this.kind !== "cloud"; }
   private save(why: SaveReason) { this.hooks.save(why); }
 
   // ---------------------------------------------------------------- title screen (full screen)
@@ -133,6 +141,7 @@ export class UI {
           <button class="primary" data-tact="continue" ${this.resume ? "" : "disabled"}>Continue</button>
           <button data-tact="options">Options</button>
         </div>
+        <div class="t-account">${this.accountHtml(true)}</div>
       </div>`;
     drawBanner(this.title.querySelector<HTMLCanvasElement>(".t-banner")!, w);
   }
@@ -140,6 +149,8 @@ export class UI {
   private onTitleClick(e: MouseEvent) {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
     if (!btn || btn.disabled || this.kind) return;
+    if (btn.dataset.act === "signin") return this.hooks.signIn();
+    if (btn.dataset.act === "signout") return this.hooks.signOut();
     switch (btn.dataset.tact) {
       case "new":
         if (this.resume && !this.confirmNew) {
@@ -226,6 +237,27 @@ export class UI {
     setTimeout(() => el.remove(), tone === "ach" ? 4100 : 2900);
   }
 
+  /** Signed in or out: refresh the screens that show the account. */
+  setUser(user: CloudUser | null) {
+    this.user = user;
+    if (this.titleOpen) this.renderTitle();
+    if (this.kind === "options") this.render();
+    if (user) this.toast(`Signed in as ${user.name}: your game is saved in the cloud`, "good");
+  }
+
+  /** The cloud has a newer save than this device: ask which one to keep. */
+  askCloud(save: SaveData) {
+    this.cloudSave = save;
+    this.open("cloud");
+  }
+
+  private accountHtml(compact = false): string {
+    const u = this.user;
+    if (!u) return `<button class="google" data-act="signin"><b>G</b> Sign in with Google</button>`;
+    const pic = u.photo ? `<img src="${u.photo}" alt="" referrerpolicy="no-referrer">` : `<i>${u.name.slice(0, 1)}</i>`;
+    return `<div class="account">${pic}<span>${compact ? "" : "Signed in as "}<b>${u.name}</b></span><button class="ghost" data-act="signout">Sign out</button></div>`;
+  }
+
   /** A new layer reached for the first time: its name big in the middle of the screen. */
   announce(layer: number) {
     const l = LAYERS[layer];
@@ -245,13 +277,13 @@ export class UI {
     this.last.delete("prompt");
   }
 
-  /** The depth meter on the right: every layer with its depth; names show once you've been there. */
+  /** The depth meter on the right: a mark at the start of every layer, lit once you've been there. */
   private renderMeter() {
     const g = this.game;
     this.meter.innerHTML = `<div class="dm-bar">${LAYERS.map((l, i) => {
       const known = g.stats.layers.includes(i);
       return `<div class="dm-mark${known ? " known" : ""}" style="top:${(l.from / DEPTH) * 100}%">
-        <span>${l.from * METERS_PER_TILE} m</span><b>${known ? l.name : "???"}</b></div>`;
+        <span>${l.from * METERS_PER_TILE} m</span></div>`;
     }).join("")}<div class="dm-you" data-dm-you><i></i><em></em></div></div>`;
     this.last.delete("dm");
   }
@@ -328,6 +360,7 @@ export class UI {
       case "options": html = head("Options", false) + this.options(); break;
       case "achievements": html = head("Achievements", false) + this.achievements(); break;
       case "newgame": html = head("New game", false) + this.newGame(); break;
+      case "cloud": html = `<header><h2>Cloud save found</h2></header>` + this.cloudChoice(); break;
     }
     this.panel.className = `panel is-${this.kind}`;
     this.panel.innerHTML = html;
@@ -496,7 +529,10 @@ export class UI {
         <button class="bind${this.capture === a.key ? " waiting" : ""}" data-act="bind" data-a="${a.key}">
           ${this.capture === a.key ? "Press a key…" : keyLabel(keys[a.key])}</button></td></tr>`).join("");
     const zoom = Math.round(settings.zoom * 100), ui = Math.round(settings.ui * 100);
-    return `<h3 class="sub">Display</h3>
+    return `<h3 class="sub">Account</h3>
+      <p class="hint">Sign in to save your game in the cloud and carry on on any device. Without internet it saves on this device and uploads later.</p>
+      <div class="acc-row">${this.accountHtml()}</div>
+      <h3 class="sub">Display</h3>
       <label class="slider"><span>Zoom</span>
         <input type="range" min="${ZOOM.min * 100}" max="${ZOOM.max * 100}" step="${ZOOM.step * 100}" value="${zoom}" data-zoom>
         <b data-zoom-label>${zoom}%</b></label>
@@ -532,6 +568,17 @@ export class UI {
       <p class="hint">${g.creative ? "This is a creative run: it doesn't earn achievements or high scores." : "Achievements count for this run; high scores are your best sandbox runs."}</p>
       ${group("general", "General")}${group("explorer", "Explorer")}${group("collector", "Collector")}
       <div class="foot"><button class="primary" data-act="menu">Back</button></div>`;
+  }
+
+  private cloudChoice(): string {
+    const c = this.cloudSave, g = this.game;
+    if (!c) return "";
+    const when = (t?: number) => (t ? new Date(t).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "unknown");
+    return `<p class="lead">Your Google account has a saved game. Which one do you want to play?</p>
+      <div class="modes">
+        <button class="mode-card" data-act="usecloud"><b>Cloud save</b><span>Saved ${when(c.savedAt)} · ${money(c.money)}</span></button>
+        <button class="mode-card" data-act="uselocal"><b>This device</b><span>Day ${g.day} · ${money(g.money)} · uploads to the cloud</span></button>
+      </div>`;
   }
 
   private newGame(): string {
@@ -646,6 +693,10 @@ export class UI {
     const id = btn.dataset.id as ItemId | undefined;
     switch (btn.dataset.act) {
       case "close": this.close(); return;
+      case "signin": this.hooks.signIn(); return;
+      case "signout": this.hooks.signOut(); return;
+      case "usecloud": if (this.cloudSave) this.hooks.loadCloud(this.cloudSave); this.cloudSave = null; this.close(); if (this.titleOpen) this.renderTitle(); return;
+      case "uselocal": this.cloudSave = null; this.hooks.keepLocal(); this.close(); return;
       case "back": this.optionsBack(); return;
       case "menu": this.open("menu"); return;
       case "options": this.optionsFrom = "menu"; this.open("options"); return;

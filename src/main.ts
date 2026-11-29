@@ -1,12 +1,14 @@
-// Entry point: wires input, the fixed-step game loop, rendering, UI and saving together.
+// Entry point: wires input, the fixed-step game loop, rendering, UI, saving and cloud saves together.
 import "./style.css";
 import { AUTOSAVE } from "./config";
-import { Game, type Dir } from "./game";
+import { cloud } from "./cloud";
+import { Game, type Dir, type SaveData } from "./game";
 import { recordHighscores } from "./highscores";
-import { actionFor } from "./keys";
+import { actionFor, keys } from "./keys";
 import { Renderer } from "./render";
 import { loadSave, writeSave } from "./save";
 import { applyUiScale } from "./settings";
+import { setupTouch } from "./touch";
 import { UI, type SaveReason } from "./ui";
 
 applyUiScale();
@@ -14,24 +16,50 @@ const saved = loadSave();
 const game = new Game(saved);
 const renderer = new Renderer(document.getElementById("game") as HTMLCanvasElement);
 
-/** Saves on this device; manual saves and purchases are also the moments a cloud save would go out. */
-function save(_why: SaveReason = "local") {
+/** Always saves on this device; manual saves, purchases and the autosave also go to the cloud. */
+function save(why: SaveReason = "local") {
   writeSave(game);
   recordHighscores(game);
+  if (why !== "local") cloud.push(game.toSave(), why === "manual");
 }
 
-const ui = new UI(game, document.getElementById("ui")!, {
+const root = document.getElementById("ui")!;
+const ui = new UI(game, root, {
   save,
   newGame: (mode) => {
     game.reset(mode);
     save("manual");
   },
   toTitle: () => ui.showTitle(true),
+  signIn: () => cloud.signIn().catch(() => ui.toast("Signing in didn't work. Try again?", "warn")),
+  signOut: () => cloud.signOut().then(() => ui.toast("Signed out. Your game is still saved on this device.")),
+  loadCloud: (s: SaveData) => {
+    game.restore(s);
+    writeSave(game);
+    ui.toast("Cloud save loaded", "good");
+  },
+  keepLocal: () => cloud.push(game.toSave(), true),
 });
 game.onToast = (msg, tone) => ui.toast(msg, tone);
 game.onStranded = (why) => ui.open("rescue", why);
 game.onLayer = (layer) => ui.announce(layer);
 game.onAchievement = (a, tier) => ui.achievement(a, tier);
+
+// signing in: compare the cloud save with this device's save and keep the newest (or ask)
+cloud.onChange(async (user) => {
+  ui.setUser(user);
+  if (!user) return;
+  try {
+    const remote = await cloud.pull();
+    const local = game.toSave();
+    if (!remote) cloud.push(local, true);
+    else if ((remote.savedAt ?? 0) > (saved?.savedAt ?? local.savedAt ?? 0) || !saved) ui.askCloud(remote);
+    else cloud.push(local, true);
+  } catch {
+    ui.toast("Couldn't reach the cloud. Playing on this device for now.", "warn");
+  }
+});
+void cloud.start();
 
 /** The driving direction a key is bound to (see keys.ts; players can rebind them in Options). */
 const dirFor = (key: string): Dir | null => {
@@ -40,6 +68,9 @@ const dirFor = (key: string): Dir | null => {
 };
 // held direction keys in the order they were pressed: the last one wins
 let held: Dir[] = [];
+const press = (d: Dir) => { if (!held.includes(d)) held.push(d); };
+const release = (d: Dir) => { held = held.filter((x) => x !== d); };
+const boost = () => { if (game.tryBoost()) ui.toast("Turbo boost!", "good"); };
 
 addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
@@ -51,21 +82,28 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (actionFor(k) === "boost") {
-    if (!e.repeat && game.tryBoost()) ui.toast("Turbo boost!", "good");
+    if (!e.repeat) boost();
     e.preventDefault();
     return;
   }
   const dir = dirFor(k);
   if (dir) {
-    if (!held.includes(dir)) held.push(dir);
+    press(dir);
     e.preventDefault();
   }
 });
 addEventListener("keyup", (e) => {
   const dir = dirFor(e.key.toLowerCase());
-  if (dir) held = held.filter((d) => d !== dir);
+  if (dir) release(dir);
 });
 addEventListener("blur", () => (held = []));
+
+setupTouch(root, {
+  press, release, boost,
+  inventory: () => ui.handleKey(keys.inventory, false),
+  use: () => ui.handleKey(keys.interact, false),
+  menu: () => ui.handleKey("escape", false),
+});
 
 // physics runs in fixed 1/120 s steps, so it behaves the same at 60 Hz and 144 Hz
 const STEP = 1 / 120;
@@ -86,7 +124,7 @@ function frame(now: number) {
     sinceSave += dt;
     if (sinceSave > AUTOSAVE) {
       sinceSave = 0;
-      save("manual"); // the 5-minute autosave also goes to the cloud
+      save("auto"); // the 5-minute autosave also goes to the cloud
     }
   } else acc = 0;
   renderer.draw(game, dt);
@@ -95,8 +133,16 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 
-// leaving the page: keep progress on this device
-addEventListener("visibilitychange", () => { if (document.hidden) save("local"); });
+// leaving the page: keep progress on this device, and send any waiting cloud save
+addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    save("local");
+    void cloud.flush();
+  }
+});
 addEventListener("pagehide", () => save("local"));
 ui.showTitle(saved !== null);
+
+// installable app: cache the game for offline play (production builds only)
+if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js");
 if (import.meta.env.DEV) (window as unknown as { miner: Game }).miner = game;

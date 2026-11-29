@@ -217,7 +217,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .hud .boost[hidden] { display: none; }
 
 /* depth meter on the right */
-.depthmeter { position: fixed; right: 14px; top: 50%; transform: translateY(-50%); height: min(64vh, 580px); width: 118px; pointer-events: none;
+.depthmeter { position: fixed; right: 14px; top: 50%; transform: translateY(-50%); height: min(64vh, 580px); width: 78px; pointer-events: none;
   padding: 10px 6px; border-radius: 14px; background: rgba(16, 18, 28, .78); border: 1px solid var(--line); backdrop-filter: blur(6px); }
 .depthmeter .dm-bar { right: 10px; top: 12px; bottom: 12px; }
 /* only the arrow moves along; no running depth label next to it */
@@ -226,7 +226,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   background: linear-gradient(#7a5233, #8c4f36 9%, #6a6e77 18%, #7b625e 36%, #8a6f9e 54%, #30333c 71%, #0b0c12); box-shadow: 0 0 0 2px #0008; }
 .dm-mark { position: absolute; right: 18px; transform: translateY(-1px); display: grid; justify-items: end; line-height: 1.1; white-space: nowrap; }
 .dm-mark::after { content: ""; position: absolute; right: -14px; top: 6px; width: 10px; height: 2px; background: #fff8; }
-.dm-mark span { font: 700 11px ui-monospace, monospace; color: #fffa; }
+.dm-mark span { font: 700 11px ui-monospace, monospace; color: #fff7; }
+.dm-mark.known span { color: #fff; }
 .dm-mark b { font-size: 13px; color: #fff5; }
 .dm-mark.known b { color: #fff; }
 .dm-you { position: absolute; right: -6px; transform: translateY(-50%); transition: top .3s; }
@@ -320,3 +321,44 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 
 /* panels (options, new game) must sit above the full-screen title */
 .overlay { z-index: 20; }
+
+/* ---------------------------------------------------------------- account and touch controls */
+
+/* sign-in sits right under Continue, in the middle column */
+.t-account { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.t-account > * { grid-column: 2; justify-self: center; }
+.t-account .google { padding: 7px 12px; font-size: 13px; gap: 8px; }
+.t-account .google b { width: 18px; height: 18px; font-size: 12px; }
+@media (max-width: 520px) { .t-account { grid-template-columns: 1fr; } .t-account > * { grid-column: 1; } }
+.google { display: inline-flex; align-items: center; gap: 10px; padding: 10px 16px; font-weight: 700; background: #fff; color: #1f1f1f; border-color: #dadce0; }
+.google b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font: 900 14px system-ui;
+  color: #fff; background: conic-gradient(#ea4335 0 25%, #fbbc05 0 50%, #34a853 0 75%, #4285f4 0); }
+.google:hover:not(:disabled) { border-color: var(--blue); background: #f4f7fb; }
+.account { display: inline-flex; align-items: center; gap: 10px; padding: 6px 8px 6px 6px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); }
+.account img, .account i { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; }
+.account i { display: grid; place-items: center; font-style: normal; font-weight: 800; background: var(--blue); }
+.account span { font-size: 13px; color: var(--dim); }
+.account span b { color: var(--text); }
+.account button { padding: 5px 10px; font-size: 12px; border-radius: 999px; }
+.acc-row { margin-bottom: 14px; }
+
+/* phones and tablets: a direction pad and action buttons */
+.touch { position: fixed; inset: auto 0 0 0; height: 0; z-index: 6; pointer-events: none; }
+.touch button { pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent;
+  background: rgba(16, 18, 28, .55); border: 1px solid #ffffff33; color: #fff; backdrop-filter: blur(4px); }
+.touch button.on { background: rgba(0, 144, 248, .6); }
+.t-pad { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom));
+  display: grid; grid-template-columns: repeat(3, 58px); grid-template-rows: repeat(3, 58px); gap: 6px; }
+.t-pad button { border-radius: 14px; font-size: 20px; padding: 0; }
+.t-pad [data-d="up"] { grid-area: 1 / 2; }
+.t-pad [data-d="left"] { grid-area: 2 / 1; }
+.t-pad [data-d="right"] { grid-area: 2 / 3; }
+.t-pad [data-d="down"] { grid-area: 3 / 2; }
+.t-acts { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
+  display: grid; grid-template-columns: repeat(2, 76px); gap: 8px; }
+.t-acts button { height: 56px; border-radius: 14px; font-weight: 800; padding: 0; }
+.t-acts [data-a="boost"] { color: #ffb02e; }
+@media (pointer: coarse) {
+  .keys { display: none; }
+  .hud { top: 8px; left: 8px; }
+}

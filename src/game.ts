@@ -118,6 +118,14 @@ export class Game {
     this.toSpawn();
   }
 
+  /** Loads a save (from this device or the cloud) into the running game. */
+  restore(s: SaveData) {
+    this.cracks.clear();
+    this.particles = [];
+    this.stranded = false;
+    this.load(s);
+  }
+
   private load(s: SaveData) {
     const tiles = fromBase64(s.world);
     // a save from an older, differently sized mine keeps its progress but gets a fresh mine

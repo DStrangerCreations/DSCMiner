@@ -1,0 +1,16 @@
+{
+  "name": "DSC Miner",
+  "short_name": "DSC Miner",
+  "description": "Dig deep with your drill tank, find ore and gems, sell them and upgrade your tank.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#10121c",
+  "theme_color": "#10121c",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

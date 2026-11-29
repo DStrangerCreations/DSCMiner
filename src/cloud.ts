@@ -1,0 +1,128 @@
+// Cloud saves: sign in with Google and your save is kept in Firestore (saves/{your uid}).
+// Firebase only loads when you have signed in before or press "Sign in". Firestore keeps a local
+// cache: a save made offline is stored on the device and uploaded once you are back online.
+import type { SaveData } from "./game";
+
+const CONFIG = {
+  apiKey: "AIzaSyCi07ya-DjGqGcSBgEY9Es3bPJMBYQ2Mrw",
+  authDomain: "dscminer.firebaseapp.com",
+  projectId: "dscminer",
+  storageBucket: "dscminer.firebasestorage.app",
+  messagingSenderId: "87739849514",
+  appId: "1:87739849514:web:137d3da68a8598932bdc53",
+};
+const SIGNED_IN = "dscminer.cloud.v1"; // remembers that this device used cloud saves
+/** Purchases can come quickly one after another: upload at most this often (ms). */
+const THROTTLE = 20000;
+
+export interface CloudUser { uid: string; name: string; photo: string | null }
+
+type Sdk = Awaited<ReturnType<typeof loadSdk>>;
+let sdk: Promise<Sdk> | null = null;
+
+async function loadSdk() {
+  const [{ initializeApp }, auth, fs] = await Promise.all([
+    import("firebase/app"), import("firebase/auth"), import("firebase/firestore"),
+  ]);
+  const app = initializeApp(CONFIG);
+  const db = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache() });
+  return { auth, fs, a: auth.getAuth(app), db };
+}
+
+const get = () => (sdk ??= loadSdk());
+const flag = (on: boolean) => {
+  try {
+    if (on) localStorage.setItem(SIGNED_IN, "1");
+    else localStorage.removeItem(SIGNED_IN);
+  } catch {
+    // storage blocked
+  }
+};
+
+class Cloud {
+  user: CloudUser | null = null;
+  private listeners: ((u: CloudUser | null) => void)[] = [];
+  private pending: SaveData | null = null;
+  private timer = 0;
+  private lastPush = 0;
+
+  /** Restores a previous sign-in (without loading Firebase for players who never signed in). */
+  async start() {
+    let used = false;
+    try {
+      used = localStorage.getItem(SIGNED_IN) === "1";
+    } catch {
+      // storage blocked
+    }
+    if (used) await this.listen();
+  }
+
+  onChange(cb: (u: CloudUser | null) => void) {
+    this.listeners.push(cb);
+  }
+
+  private async listen() {
+    const { auth, a } = await get();
+    await new Promise<void>((done) => {
+      let first = true;
+      auth.onAuthStateChanged(a, (u) => {
+        this.user = u ? { uid: u.uid, name: u.displayName ?? u.email ?? "Player", photo: u.photoURL } : null;
+        flag(!!u);
+        for (const cb of this.listeners) cb(this.user);
+        if (first) {
+          first = false;
+          done();
+        }
+      });
+    });
+  }
+
+  async signIn() {
+    const { auth, a } = await get();
+    await this.listen();
+    const provider = new auth.GoogleAuthProvider();
+    // an installed app (standalone) can't always open a popup, so it signs in on the same page
+    const standalone = matchMedia("(display-mode: standalone)").matches;
+    if (standalone) await auth.signInWithRedirect(a, provider);
+    else await auth.signInWithPopup(a, provider);
+  }
+
+  async signOut() {
+    const { auth, a } = await get();
+    await this.flush();
+    await auth.signOut(a);
+  }
+
+  /** The save stored in the cloud for this player, if any. */
+  async pull(): Promise<SaveData | null> {
+    if (!this.user) return null;
+    const { fs, db } = await get();
+    const snap = await fs.getDoc(fs.doc(db, "saves", this.user.uid));
+    const raw = snap.exists() ? (snap.data().save as string) : null;
+    try {
+      return raw ? (JSON.parse(raw) as SaveData) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Uploads a save; `now` skips the throttle (a manual save). Works offline: Firestore sends it later. */
+  push(save: SaveData, now = false) {
+    if (!this.user) return;
+    this.pending = save;
+    const wait = now ? 0 : Math.max(0, THROTTLE - (Date.now() - this.lastPush));
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => void this.flush(), wait);
+  }
+
+  async flush() {
+    const save = this.pending;
+    if (!save || !this.user) return;
+    this.pending = null;
+    this.lastPush = Date.now();
+    const { fs, db } = await get();
+    await fs.setDoc(fs.doc(db, "saves", this.user.uid), { save: JSON.stringify(save), savedAt: save.savedAt ?? Date.now() });
+  }
+}
+
+export const cloud = new Cloud();
