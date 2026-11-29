@@ -163,20 +163,6 @@ function tracks(g: CanvasRenderingContext2D, dist: number, lvl: number) {
     g.arc(x, 0.285, 0.028, 0, Math.PI * 2);
     g.fill();
   }
-  // drive sprocket at the front, turning with the distance driven
-  g.save();
-  g.translate(0.34, 0.285);
-  g.rotate(dist * 3);
-  g.fillStyle = "#2a2d35";
-  g.beginPath();
-  g.arc(0, 0, 0.065, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = hub;
-  for (let k = 0; k < 4; k++) {
-    g.rotate(Math.PI / 2);
-    g.fillRect(-0.01, -0.06, 0.02, 0.03);
-  }
-  g.restore();
 }
 
 function hull(g: CanvasRenderingContext2D, lvl: number) {
