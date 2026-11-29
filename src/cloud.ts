@@ -25,7 +25,8 @@ async function loadSdk() {
     import("firebase/app"), import("firebase/auth"), import("firebase/firestore"),
   ]);
   const app = initializeApp(CONFIG);
-  const db = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache() });
+  // the offline cache is shared between tabs, so the game can be open in more than one
+  const db = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
   return { auth, fs, a: auth.getAuth(app), db };
 }
 
