@@ -12,7 +12,7 @@ import { loadHighscores } from "./highscores";
 import { ITEMS, type ItemId } from "./items";
 import { ACTIONS, actionFor, bind, keyLabel, keys, resetKeys, type Action } from "./keys";
 import { PAINTS, PAINT_PARTS, type PaintPart } from "./paint";
-import { UI_SCALE, ZOOM, setUiScale, setZoom, settings } from "./settings";
+import { UI_SCALE, ZOOM, setLowGraphics, setUiScale, setZoom, settings } from "./settings";
 import { drawTank } from "./tank";
 import { itemIcon } from "./textures";
 import { DEPTH, LAYERS } from "./world";
@@ -109,6 +109,8 @@ export class UI {
   }
 
   isOpen() { return this.kind !== null || this.titleOpen; }
+  /** The title screen covers everything, so the game behind it doesn't need drawing. */
+  get coveredByTitle() { return this.titleOpen; }
   private closable() { return this.kind !== "rescue" && this.kind !== "cloud"; }
   private save(why: SaveReason) { this.hooks.save(why); }
 
@@ -537,6 +539,10 @@ export class UI {
       <label class="slider"><span>Zoom</span>
         <input type="range" min="${ZOOM.min * 100}" max="${ZOOM.max * 100}" step="${ZOOM.step * 100}" value="${zoom}" data-zoom>
         <b data-zoom-label>${zoom}%</b></label>
+      <div class="slider"><span>Graphics</span>
+        <div class="seg"><button class="${settings.low ? "" : "on"}" data-act="gfx" data-low="0">High</button><button class="${settings.low ? "on" : ""}" data-act="gfx" data-low="1">Low</button></div>
+        <b></b></div>
+      <p class="hint">Low is for slower PCs and phones: fewer pixels and a simpler sky.</p>
       <label class="slider"><span>UI scale</span>
         <input type="range" min="${UI_SCALE.min * 100}" max="${UI_SCALE.max * 100}" step="${UI_SCALE.step * 100}" value="${ui}" data-ui>
         <b data-ui-label>${ui}%</b></label>
@@ -713,6 +719,7 @@ export class UI {
         return;
       case "bind": this.capture = btn.dataset.a as Action; this.render(); return;
       case "resetkeys": resetKeys(); this.refreshHint(); this.render(); return;
+      case "gfx": setLowGraphics(btn.dataset.low === "1"); this.render(); return;
       case "ctx-ask": if (this.ctx) { this.ctx.ask = true; this.render(); this.panel.querySelector<HTMLInputElement>("[data-amount]")?.focus(); } return;
       case "ctx-close": this.closeCtx(); return;
       case "ctx-use": {

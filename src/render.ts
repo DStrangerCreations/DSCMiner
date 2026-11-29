@@ -34,17 +34,20 @@ export class Renderer {
     this.g = canvas.getContext("2d")!;
     this.dg = this.dark.getContext("2d")!;
     addEventListener("resize", () => this.resize());
+    addEventListener("dscminer:graphics", () => this.resize());
     this.resize();
   }
 
   private resize() {
-    this.dpr = Math.min(devicePixelRatio || 1, 2);
+    // low graphics: one canvas pixel per screen pixel, also on sharp (high-DPI) screens
+    this.dpr = settings.low ? 1 : Math.min(devicePixelRatio || 1, 2);
     this.w = innerWidth;
     this.h = innerHeight;
-    for (const c of [this.canvas, this.dark]) {
-      c.width = Math.round(this.w * this.dpr);
-      c.height = Math.round(this.h * this.dpr);
-    }
+    this.canvas.width = Math.round(this.w * this.dpr);
+    this.canvas.height = Math.round(this.h * this.dpr);
+    // the darkness is all soft gradients: half the resolution looks the same and is 4× less work
+    this.dark.width = Math.max(1, Math.round((this.w * this.dpr) / 2));
+    this.dark.height = Math.max(1, Math.round((this.h * this.dpr) / 2));
     this.canvas.style.width = this.w + "px";
     this.canvas.style.height = this.h + "px";
     // base tile size for this screen height; the zoom setting scales it
@@ -125,7 +128,7 @@ export class Renderer {
 
   private sky(game: Game, camX: number, camY: number) {
     drawSky(this.g, this.w, this.h, this.ts, SURF * this.ts - camY, camX, {
-      time: game.time, dayPhase: game.dayPhase, nightness: game.nightness, dayLight: DAY.light / DAY.length,
+      time: game.time, dayPhase: game.dayPhase, nightness: game.nightness, dayLight: DAY.light / DAY.length, low: settings.low,
     });
   }
 
@@ -446,7 +449,7 @@ export class Renderer {
     const night = game.nightness * 0.62;
     const dim = game.led ? LED.dark : 1;
     if (night <= 0 && SURF * ts - camY >= h) return;
-    dg.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    dg.setTransform(this.dpr / 2, 0, 0, this.dpr / 2, 0, 0);
     dg.globalCompositeOperation = "source-over";
     dg.clearRect(0, 0, w, h);
     // a vertical gradient: night above ground, depth below it (the darker of the two wins)
@@ -474,6 +477,9 @@ export class Renderer {
       // the shops light up the platform at night
       for (const b of BUILDINGS) light(((b.c0 + b.c1 + 1) / 2) * ts - camX, SURF * ts - camY - ts, ts * 3.2, 0.7 * game.nightness);
     }
+    // scale the half-size layer up smoothly (the rest of the game is drawn as crisp pixels)
+    this.g.imageSmoothingEnabled = true;
     this.g.drawImage(this.dark, 0, 0, w, h);
+    this.g.imageSmoothingEnabled = false;
   }
 }

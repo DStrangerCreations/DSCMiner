@@ -362,3 +362,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   .keys { display: none; }
   .hud { top: 8px; left: 8px; }
 }
+
+/* options: two-way switch (graphics High / Low) */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; justify-self: start; }
+.seg button { border: 0; border-radius: 0; padding: 6px 16px; background: var(--card); font-weight: 700; }
+.seg button.on { background: var(--blue); color: #fff; }

@@ -146,7 +146,7 @@ function frame(now: number) {
       save("local");
     }
   } else acc = 0;
-  renderer.draw(game, dt);
+  if (!ui.coveredByTitle) renderer.draw(game, dt);
   ui.update();
   requestAnimationFrame(frame);
 }

@@ -98,7 +98,7 @@ function makeClouds(ts: number): HTMLCanvasElement[] {
   });
 }
 
-export interface SkyState { time: number; dayPhase: number; nightness: number; dayLight: number }
+export interface SkyState { time: number; dayPhase: number; nightness: number; dayLight: number; low?: boolean }
 
 /** Draws the sky into the area above `horizon` (screen pixels); `camX` drives the parallax. */
 export function drawSky(g: CanvasRenderingContext2D, w: number, h: number, ts: number, horizon: number, camX: number, s: SkyState) {
@@ -121,9 +121,9 @@ export function drawSky(g: CanvasRenderingContext2D, w: number, h: number, ts: n
   // stars at night
   if (n > 0.05) {
     const R = rng(99);
-    for (let i = 0; i < 140; i++) {
+    for (let i = 0; i < (s.low ? 60 : 140); i++) {
       const x = ((R() * w * 1.4 - camX * 0.02) % (w + 20) + w + 20) % (w + 20) - 10, y = R() * (horizon - ts * 2);
-      const size = R() < 0.1 ? 2 : 1, tw = 0.55 + 0.45 * Math.sin(s.time * (1 + R() * 2) + R() * 6);
+      const size = R() < 0.1 ? 2 : 1, tw = s.low ? 0.8 : 0.55 + 0.45 * Math.sin(s.time * (1 + R() * 2) + R() * 6);
       g.fillStyle = `rgba(255,255,255,${n * tw})`;
       g.fillRect(x, y, size, size);
     }
@@ -181,11 +181,12 @@ export function drawSky(g: CanvasRenderingContext2D, w: number, h: number, ts: n
     }
     g.globalAlpha = 1;
   };
-  drawClouds(4, 0.04, 3, 0.6, 6.4, 0.75);
+  if (!s.low) drawClouds(4, 0.04, 3, 0.6, 6.4, 0.75);
 
   // mountains and hills, far to near: each layer a little sharper and with its own light
-  for (const L of LAYERS) {
-    const step = 4, pts: number[] = [];
+  // low graphics: only the far mountains and the hills with trees
+  for (const L of s.low ? [LAYERS[0], LAYERS[2]] : LAYERS) {
+    const step = s.low ? 10 : 4, pts: number[] = [];
     for (let x = -step; x <= w + step; x += step) {
       const wx = (x + camX * L.speed) / (ts * L.scale);
       // mountains get sharp peaks (ridged noise); hills stay round
@@ -207,7 +208,7 @@ export function drawSky(g: CanvasRenderingContext2D, w: number, h: number, ts: n
     g.fillStyle = fill;
     path();
     g.fill();
-    if (L.snow !== undefined) {
+    if (L.snow !== undefined && !s.low) {
       // snow caps above the snow line, a bit shaded on one side
       g.save();
       path();
@@ -225,7 +226,7 @@ export function drawSky(g: CanvasRenderingContext2D, w: number, h: number, ts: n
       // a row of pines along the ridge
       // every tree has a fixed spot in the landscape (slot k), so it only scrolls along with its hill
       g.fillStyle = css(tint("#3b7a45", "#0d1628", n));
-      const gap = ts * 0.32, off = camX * L.speed;
+      const gap = ts * (s.low ? 0.6 : 0.32), off = camX * L.speed;
       const hash = (k: number, salt: number) => ((Math.imul(k ^ salt, 0x2c1b3c6d) >>> 0) % 1000) / 1000;
       for (let k = Math.floor(off / gap) - 1; k * gap - off < w + gap; k++) {
         // trees grow in groups: whether a slot has one depends on a slow wave, plus a little chance
@@ -242,7 +243,7 @@ export function drawSky(g: CanvasRenderingContext2D, w: number, h: number, ts: n
       }
     }
     // haze: the further away, the more the air softens it
-    if (L.speed < 0.3) {
+    if (L.speed < 0.3 && !s.low) {
       const haze = g.createLinearGradient(0, horizon - ts * L.base, 0, horizon);
       haze.addColorStop(0, css(tint("#dceaf8", "#141c38", n), 0));
       haze.addColorStop(1, css(tint("#dceaf8", "#141c38", n, "#ffc9a0", dusk), 0.3));
