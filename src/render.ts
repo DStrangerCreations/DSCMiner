@@ -266,7 +266,13 @@ export class Renderer {
       g.fillRect(kx, ground - ts * 0.25, kw, ts * 0.25);
       glow(kx + ts * 0.3, ground - ts * 1.7, ts * 1.1, ts * 0.7);
       for (const [i, globe] of [[0, "#e0483a"], [1, "#f2c037"]] as const) {
-        const px = x + ts * (2.4 + i * 1.3);
+        // each pump is drawn at 62% of its full size, standing on the ground
+        const base = x + ts * (2.3 + i * 1.0), k = 0.62;
+        g.save();
+        g.translate(base, ground);
+        g.scale(k, k);
+        g.translate(-base, -ground);
+        const px = base;
         g.fillStyle = "#c63d2f";
         g.beginPath();
         g.roundRect(px, ground - ts * 1.6, ts * 0.7, ts * 1.6, [ts * 0.2, ts * 0.2, 0, 0]);
@@ -290,6 +296,7 @@ export class Renderer {
         g.moveTo(px + ts * 0.7, ground - ts * 1.0);
         g.quadraticCurveTo(px + ts * 1.0, ground - ts * 0.4, px + ts * 0.85, ground - ts * 0.15);
         g.stroke();
+        g.restore();
       }
       posts(x + ts * 0.2 + kw / 2, ground - ts * 2.9, ground - ts * 2.35, ts * 0.45);
       enamel("FUEL", x + ts * 0.2 + kw / 2, ground - ts * 2.95, "#c63d2f", "#f4efe2");
