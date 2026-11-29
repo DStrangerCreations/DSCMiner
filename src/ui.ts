@@ -516,11 +516,11 @@ export class UI {
   private menu(): string {
     return `<div class="pause-head"><div class="p-dsc">[DSC]<span>_</span></div><h2>Paused</h2><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <div class="stack">
+        <button data-act="title">Main menu</button>
         <button class="primary" data-act="close">Resume</button>
         <button data-act="save">Save game</button>
         <button data-act="achievements">Achievements</button>
         <button data-act="options">Options</button>
-        <button data-act="title">Main menu</button>
       </div>`;
   }
 
