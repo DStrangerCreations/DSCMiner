@@ -71,5 +71,5 @@ requestAnimationFrame(frame);
 
 addEventListener("visibilitychange", () => { if (document.hidden) save(); });
 addEventListener("pagehide", save);
-if (!saved) ui.open("intro");
+ui.showTitle(saved !== null);
 if (import.meta.env.DEV) (window as unknown as { miner: Game }).miner = game;

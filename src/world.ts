@@ -3,7 +3,7 @@ import { LAYER_ROWS } from "./config";
 import type { ItemId } from "./items";
 import { rng } from "./util";
 
-export const W = 48; // tiles wide
+export const W = 128; // tiles wide
 export const SURF = 6; // first ground row; rows above it are sky
 export const DEPTH = 420; // diggable rows
 export const H = SURF + DEPTH + 1; // + one row of bedrock at the bottom
@@ -50,14 +50,17 @@ export const diggable = (t: number) => t !== AIR && t !== BEDROCK && t !== CONCR
 
 export type BuildingKey = "fuel" | "market" | "garage";
 export interface Building { key: BuildingKey; name: string; c0: number; c1: number }
-/** Shops on the surface (tile columns c0..c1). The ground under them is concrete. */
+/** The concrete platform with the shops sits in the middle, with as much mine to the left as to the right. */
+const PAD_W = 28;
+export const PAD0 = Math.floor((W - PAD_W) / 2), PAD1 = PAD0 + PAD_W - 1;
+/** Shops on the surface (tile columns c0..c1), placed on the platform. */
 export const BUILDINGS: Building[] = [
-  { key: "fuel", name: "Fuel Station", c0: 4, c1: 8 },
-  { key: "market", name: "Ore Market", c0: 12, c1: 17 },
-  { key: "garage", name: "Garage", c0: 21, c1: 28 },
+  { key: "fuel", name: "Fuel Station", c0: PAD0 + 2, c1: PAD0 + 6 },
+  { key: "market", name: "Ore Market", c0: PAD0 + 10, c1: PAD0 + 15 },
+  { key: "garage", name: "Garage", c0: PAD0 + 19, c1: PAD0 + 26 },
 ];
 /** You start, and respawn, in front of the garage door. */
-export const SPAWN_COL = 24;
+export const SPAWN_COL = PAD0 + 22;
 
 interface Vein { tile: number; from: number; to: number; per100: number; size: [number, number]; into: number[] }
 const ROCK = [DIRT, STONE, GRANITE, BASALT];
@@ -92,7 +95,7 @@ function generate(seed: number): Uint8Array {
     }
   }
   // concrete pads under the shops
-  for (let c = 2; c <= 29; c++) t[SURF * W + c] = CONCRETE;
+  for (let c = PAD0; c <= PAD1; c++) t[SURF * W + c] = CONCRETE;
 
   // caves: wandering tunnels of air, deeper than the first layer
   const carve = (x: number, y: number, rad: number) => {
@@ -102,7 +105,7 @@ function generate(seed: number): Uint8Array {
       }
     }
   };
-  for (let i = 0; i < Math.round(DEPTH / 14); i++) {
+  for (let i = 0; i < Math.round(((DEPTH / 14) * W) / 48); i++) {
     let x = 2 + R() * (W - 4), y = SURF + 25 + R() * (DEPTH - 30), ang = R() * Math.PI * 2;
     const len = 10 + R() * 30, rad = 0.6 + R() * 0.9;
     for (let s = 0; s < len; s++) {
@@ -115,7 +118,7 @@ function generate(seed: number): Uint8Array {
 
   // ore veins and rock patches
   for (const v of VEINS) {
-    const n = Math.round((v.per100 * (v.to - v.from)) / 100);
+    const n = Math.round((v.per100 * (v.to - v.from) * W) / 100 / 48); // density per 48 columns
     for (let i = 0; i < n; i++) {
       let x = 1 + Math.floor(R() * (W - 2));
       let y = SURF + v.from + Math.floor(R() * (v.to - v.from));

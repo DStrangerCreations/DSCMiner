@@ -21,6 +21,9 @@ export class UI {
   private rescueWhy: "fuel" | "hull" = "fuel";
   private last = new Map<string, string>();
   private confirmNew = false;
+  /** Title screen mode: true when there is a saved game to continue. */
+  private resume = false;
+  private drag: { i: number; ghost: HTMLElement } | null = null;
 
   constructor(private game: Game, root: HTMLElement, private save: () => void, private newGame: () => void) {
     root.innerHTML = `
@@ -41,12 +44,56 @@ export class UI {
     this.overlay = $(root, ".overlay");
     this.panel = $(root, ".panel");
     this.panel.addEventListener("click", (e) => this.onClick(e));
+    this.panel.addEventListener("pointerdown", (e) => this.startDrag(e));
     this.overlay.addEventListener("mousedown", (e) => {
       if (e.target === this.overlay && this.closable()) this.close();
     });
   }
 
   isOpen() { return this.kind !== null; }
+
+  showTitle(resume: boolean) {
+    this.resume = resume;
+    this.open("intro");
+  }
+
+  // drag an inventory slot; letting go outside the grid throws the item away
+  private startDrag(e: PointerEvent) {
+    const slot = (e.target as HTMLElement).closest<HTMLElement>(".slot.full");
+    if (!slot || this.kind !== "inventory" || e.button !== 0) return;
+    e.preventDefault();
+    const ghost = document.createElement("i");
+    ghost.className = "ghost";
+    ghost.style.backgroundImage = slot.querySelector<HTMLElement>(".ico")!.style.backgroundImage;
+    document.body.append(ghost);
+    slot.classList.add("dragging");
+    this.drag = { i: Number(slot.dataset.i), ghost };
+    const grid = $(this.panel, ".slots");
+    const outside = (ev: PointerEvent) => {
+      const r = grid.getBoundingClientRect();
+      return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
+    };
+    const move = (ev: PointerEvent) => {
+      ghost.style.transform = `translate(${ev.clientX - 28}px, ${ev.clientY - 28}px)`;
+      ghost.classList.toggle("trash", outside(ev));
+    };
+    const up = (ev: PointerEvent) => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", up);
+      ghost.remove();
+      const d = this.drag;
+      this.drag = null;
+      if (d && outside(ev)) {
+        const id = this.game.dropAt(d.i);
+        if (id) this.toast(`Threw away ${ITEMS[id].name}`);
+        this.save();
+      }
+      this.render();
+    };
+    move(e);
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+  }
   private closable() { return this.kind !== "rescue"; }
 
   /** Global keys. Returns true when the key was used by the UI. */
@@ -195,15 +242,13 @@ export class UI {
     });
   }
 
-  private rows(action: "sell" | "drop"): string {
+  private rows(): string {
     const g = this.game;
     const counts = g.counts();
     if (!counts.length) return `<p class="empty">Your tank is empty. Go dig something up!</p>`;
     return `<table class="items"><tbody>${counts.map(([id, n]) => {
       const def = ITEMS[id];
-      const buttons = action === "sell"
-        ? `<button data-act="sell" data-id="${id}">Sell · ${money(n * def.value)}</button>`
-        : `<button data-act="drop1" data-id="${id}">Drop 1</button><button data-act="dropall" data-id="${id}">Drop all</button>`;
+      const buttons = `<button data-act="sell" data-id="${id}">Sell · ${money(n * def.value)}</button>`;
       return `<tr><td><i class="icon" style="background-image:url(${itemIcon(id)})"></i></td>
         <td class="name ${def.kind}">${def.name}</td><td class="num">× ${n}</td><td class="num dim">${money(def.value)} each</td>
         <td class="acts">${buttons}</td></tr>`;
@@ -213,7 +258,7 @@ export class UI {
   private market(): string {
     const g = this.game;
     const total = g.cargoValue();
-    return `<p class="lead">They buy everything: rock for a few coins, ore and gems for real money.</p>${this.rows("sell")}
+    return `<p class="lead">They buy everything: rock for a few coins, ore and gems for real money.</p>${this.rows()}
       <div class="foot"><button class="primary" data-act="sellall" ${total ? "" : "disabled"}>Sell everything · ${money(total)}</button></div>`;
   }
 
@@ -222,7 +267,7 @@ export class UI {
     const cost = g.refuelCost();
     return `<div class="gauge"><div class="track big"><i style="width:${(g.fuel / g.tank) * 100}%"></i></div>
         <p>${g.fuel.toFixed(1)} / ${g.tank} L · ${money(FUEL.price)} per litre</p></div>
-      <p class="lead">You only burn fuel underground: driving, flying and drilling.</p>
+      <p class="lead">You only burn fuel underground: driving, going up and drilling.</p>
       <div class="foot"><button class="primary" data-act="refuel" ${cost === 0 || g.money <= 0 ? "disabled" : ""}>
         ${cost === 0 ? "Tank is full" : g.money >= cost ? `Fill up · ${money(cost)}` : `Buy what you can afford · ${money(g.money)}`}</button></div>`;
   }
@@ -232,11 +277,13 @@ export class UI {
     const slots = Array.from({ length: g.cargoCap }, (_, i) => {
       const id: ItemId | undefined = g.inv[i];
       return id
-        ? `<i class="slot full" style="background-image:url(${itemIcon(id)})" title="${ITEMS[id].name} · ${money(ITEMS[id].value)}"></i>`
-        : `<i class="slot"></i>`;
+        ? `<div class="slot full ${ITEMS[id].kind}" data-i="${i}" title="${ITEMS[id].name} · ${money(ITEMS[id].value)}">
+             <i class="ico" style="background-image:url(${itemIcon(id)})"></i><span>${ITEMS[id].name}</span></div>`
+        : `<div class="slot"></div>`;
     }).join("");
-    return `<p class="lead">${g.inv.length} / ${g.cargoCap} slots used · worth ${money(g.cargoValue())}. Every block you dig takes one slot.</p>
-      <div class="slots">${slots}</div>${this.rows("drop")}`;
+    return `<p class="lead">${g.inv.length} / ${g.cargoCap} slots used · worth <b class="worth">${money(g.cargoValue())}</b>.
+        Every block you dig takes one slot. <span class="hint">Drag an item out of the grid to throw it away.</span></p>
+      <div class="slots">${slots}</div>`;
   }
 
   private rescue(): string {
@@ -250,12 +297,13 @@ export class UI {
 
   private menu(): string {
     return `<ul class="help">
-        <li><kbd>A</kbd> <kbd>D</kbd> drive left and right · <kbd>S</kbd> go down · <kbd>W</kbd> climb up a shaft</li>
+        <li><kbd>A</kbd> <kbd>D</kbd> drive left and right · <kbd>S</kbd> go down · <kbd>W</kbd> drive up</li>
         <li>Drive into rock to drill through it, in any direction</li>
         <li><kbd>I</kbd> open your inventory · <kbd>E</kbd> use a shop on the surface</li>
         <li>Fuel and hull only drain underground. Deeper layers wear the tank down faster.</li>
       </ul>
       <div class="foot"><button class="ghost" data-act="new">${this.confirmNew ? "Sure? Everything resets" : "New game"}</button>
+        <button data-act="save">Save game</button>
         <button class="primary" data-act="close">Resume</button></div>`;
   }
 
@@ -267,7 +315,17 @@ export class UI {
         <li>Keep an eye on <b>fuel</b> and <b>hull</b>: both run down underground.</li>
         <li>Every upgrade goes Copper → Iron → Gold → Emerald → Amethyst → Cobalt.</li>
       </ul>
-      <div class="foot"><button class="primary" data-act="close">Start digging</button></div></div>`;
+      ${this.resume ? this.saveSummary() : ""}
+      <div class="foot">${this.resume
+        ? `<button class="ghost" data-act="new">${this.confirmNew ? "Sure? Your save is wiped" : "New game"}</button>
+           <button class="primary" data-act="close">Continue</button>`
+        : `<button class="primary" data-act="close">Start digging</button>`}</div></div>`;
+  }
+
+  private saveSummary(): string {
+    const g = this.game;
+    const tiers = UPGRADES.map((u) => `<span style="color:${TIER_COLORS[g.levels[u.key]]}">${u.name} ${TIER_NAMES[g.levels[u.key]]}</span>`).join(" · ");
+    return `<div class="save-card"><b>Saved game</b><span>${money(g.money)} · ${g.inv.length} items in cargo</span><span class="tiers">${tiers}</span></div>`;
   }
 
   private onClick(e: MouseEvent) {
@@ -285,18 +343,17 @@ export class UI {
         }
         break;
       }
-      case "repair": g.repair(); this.toast("Cart repaired", "good"); break;
+      case "repair": g.repair(); this.toast("Tank repaired", "good"); break;
       case "refuel": g.refuel(); this.toast("Tank filled", "good"); break;
       case "sell": if (id) this.toast(`Sold for ${money(g.sell(id))}`, "good"); break;
       case "sellall": this.toast(`Sold everything for ${money(g.sell())}`, "good"); break;
-      case "drop1": if (id) g.drop(id, false); break;
-      case "dropall": if (id) g.drop(id, true); break;
       case "tow": g.tow(); this.close(); this.toast("Towed back to the garage. Your cargo is gone.", "warn"); this.save(); return;
       case "respawn": g.respawn(); this.close(); this.toast("New hull fitted. Back to work!", "warn"); this.save(); return;
+      case "save": this.save(); this.toast("Game saved", "good"); return;
       case "new":
         if (!this.confirmNew) { this.confirmNew = true; this.render(); return; }
         this.newGame();
-        this.open("intro");
+        this.showTitle(false);
         return;
     }
     this.save();

@@ -56,7 +56,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .4em; border-radius: 5
 .panel { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 18px 20px 20px; border-radius: 18px;
   background: var(--panel); border: 1px solid var(--line); box-shadow: 0 30px 80px #0009; animation: pop .2s ease-out; }
 .panel.is-garage { width: min(1000px, 100%); }
-.panel.is-inventory { width: min(720px, 100%); }
+.panel.is-inventory { width: min(900px, 100%); }
 .panel header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .panel h2 { margin: 0; font-size: 22px; }
 .panel header .cash { margin-left: auto; font: 800 18px/1 system-ui; color: var(--yellow); }
@@ -93,10 +93,27 @@ button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
 .repair button { width: 100%; }
 
 /* inventory and market */
-.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 5px; margin-bottom: 16px; }
-.slot { aspect-ratio: 1; border-radius: 6px; background: #12151f; border: 1px solid var(--line);
-  background-size: 76%; background-position: center; background-repeat: no-repeat; image-rendering: pixelated; }
-.slot.full { background-color: #232a3d; }
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 8px; }
+.slot { min-height: 82px; border-radius: 10px; background: #12151f; border: 1px solid var(--line);
+  display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: center; padding: 6px 4px 5px; }
+.slot.full { background: #232a3d; cursor: grab; touch-action: none; user-select: none; }
+.slot.full:hover { border-color: var(--blue); }
+.slot .ico { width: 44px; height: 44px; background-size: contain; background-repeat: no-repeat; image-rendering: pixelated; pointer-events: none; }
+/* item name under the icon */
+.slot span { max-width: 100%; font-size: 11px; font-weight: 700; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.slot.ore span { color: #ffd98a; }
+.slot.gem span { color: #b7f3ff; }
+.slot.dragging { opacity: .25; }
+/* the item under the pointer while dragging; red when letting go would throw it away */
+.ghost { position: fixed; left: 0; top: 0; width: 56px; height: 56px; z-index: 50; pointer-events: none; border-radius: 10px;
+  background: #232a3d center / 74% no-repeat; image-rendering: pixelated; border: 2px solid var(--blue); box-shadow: 0 10px 30px #000a; }
+.ghost.trash { border-color: var(--red); background-color: #4a1d22; }
+.lead .hint { display: block; margin-top: 4px; font-size: 13px; }
+.lead .worth { color: var(--yellow); }
+.save-card { display: grid; gap: 4px; margin: 16px auto 0; max-width: 430px; padding: 12px 14px; border-radius: 12px;
+  background: var(--card); border: 1px solid var(--line); text-align: left; }
+.save-card span { color: var(--dim); font-size: 13px; }
+.save-card .tiers { font-weight: 700; }
 .items { width: 100%; border-collapse: collapse; }
 .items td { padding: 6px 6px; border-top: 1px solid var(--line); }
 .items .icon { display: block; width: 32px; height: 32px; border-radius: 6px; background-size: cover; image-rendering: pixelated; }

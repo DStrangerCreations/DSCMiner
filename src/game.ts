@@ -5,7 +5,7 @@ import {
   upgradePrice, type Levels, type UpgradeKey,
 } from "./config";
 import { ITEMS, ITEM_ORDER, type ItemId } from "./items";
-import { AIR, BUILDINGS, SPAWN_COL, SURF, W, World, diggable, hardnessOf, itemOf, layerOf, materialAt, type Building } from "./world";
+import { AIR, BUILDINGS, H, SPAWN_COL, SURF, W, World, diggable, hardnessOf, itemOf, layerOf, materialAt, type Building } from "./world";
 import { fromBase64, toBase64 } from "./util";
 
 export type Dir = "left" | "right" | "up" | "down";
@@ -71,7 +71,10 @@ export class Game {
   }
 
   private load(s: SaveData) {
-    this.world = new World(s.seed, fromBase64(s.world));
+    const tiles = fromBase64(s.world);
+    // a save from an older, differently sized mine keeps its progress but gets a fresh mine
+    const sameSize = tiles.length === W * H;
+    this.world = new World(sameSize ? s.seed : Math.floor(Math.random() * 2 ** 31), sameSize ? tiles : undefined);
     this.money = s.money;
     const l: Partial<Levels> = s.levels ?? {};
     this.levels = { drill: l.drill ?? 0, armor: l.armor ?? 0, tank: l.tank ?? 0, cargo: l.cargo ?? 0 };
@@ -80,7 +83,7 @@ export class Game {
     this.hull = Math.max(1, s.hull);
     this.col = Math.floor(s.x + 0.5);
     this.row = Math.floor(s.y + 0.5);
-    if (this.world.solid(this.col, this.row)) this.toSpawn();
+    if (!sameSize || this.world.solid(this.col, this.row)) this.toSpawn();
   }
 
   toSave(): SaveData {
@@ -169,12 +172,11 @@ export class Game {
     this.floaters = this.floaters.filter((f) => f.life > 0);
   }
 
-  /** Can the tank go up from where it is? It climbs along a wall, or drills into the rock above. */
+  /** Can the tank go up from where it is? Underground it drives up an open tunnel or drills into the rock above. */
   private canClimb(): boolean {
     if (this.row < SURF) return false; // on the surface there is no "up"
     const above = this.world.get(this.col, this.row - 1);
-    if (above !== AIR) return diggable(above);
-    return this.world.solid(this.col - 1, this.row) || this.world.solid(this.col + 1, this.row);
+    return above === AIR || diggable(above);
   }
 
   /** Standing still on a tile: fall, or start the next move or dig. */
@@ -304,12 +306,9 @@ export class Game {
     return this.inv.reduce((s, id) => s + ITEMS[id].value, 0);
   }
 
-  drop(id: ItemId, all: boolean) {
-    if (all) this.inv = this.inv.filter((x) => x !== id);
-    else {
-      const i = this.inv.lastIndexOf(id);
-      if (i >= 0) this.inv.splice(i, 1);
-    }
+  /** Throws away the item in inventory slot i. */
+  dropAt(i: number): ItemId | null {
+    return this.inv.splice(i, 1)[0] ?? null;
   }
 
   sell(id?: ItemId): number {

@@ -1,119 +1,312 @@
 // Pixel-art textures (16×16), painted once with a seeded random and cached.
+// Rock gets soft shading, cobbles and crystals; ores are outlined nuggets in the rock;
+// gems are cut stones (brilliant, step cut, cushion, crystal cluster).
 import { ITEMS, type ItemId } from "./items";
-import { BASALT, BEDROCK, CONCRETE, DIRT, GRANITE, ORE0, ORES, STONE, oreTile } from "./world";
-import { rng, shade } from "./util";
+import { BASALT, BEDROCK, CONCRETE, DIRT, GRANITE, ORE0, ORES, STONE } from "./world";
+import { rng } from "./util";
 
 const N = 16;
-const cache = new Map<string, HTMLCanvasElement>();
+type RGB = [number, number, number];
+const hex = (h: string): RGB => {
+  const n = parseInt(h.slice(1), 16);
+  return [n >> 16, (n >> 8) & 255, n & 255];
+};
+/** Lighter (f > 0) or darker (f < 0) version of a colour. */
+const tone = (c: RGB, f: number): RGB =>
+  (f >= 0 ? c.map((v) => v + (255 - v) * Math.min(1, f)) : c.map((v) => v * Math.max(0, 1 + f))) as RGB;
 
-function make(w = N, h = N): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  return [c, c.getContext("2d")!];
+/** A 16×16 pixel buffer; empty pixels stay transparent. */
+class Pix {
+  px: (RGB | null)[] = new Array(N * N).fill(null);
+  set(x: number, y: number, c: RGB) {
+    if (x >= 0 && x < N && y >= 0 && y < N) this.px[y * N + x] = c;
+  }
+  get(x: number, y: number) {
+    return x >= 0 && x < N && y >= 0 && y < N ? this.px[y * N + x] : null;
+  }
+  clone() {
+    const p = new Pix();
+    p.px = [...this.px];
+    return p;
+  }
+  canvas(): HTMLCanvasElement {
+    const c = document.createElement("canvas");
+    c.width = c.height = N;
+    const g = c.getContext("2d")!;
+    const img = g.createImageData(N, N);
+    this.px.forEach((col, i) => {
+      if (!col) return;
+      img.data.set([col[0], col[1], col[2], 255], i * 4);
+    });
+    g.putImageData(img, 0, 0);
+    return c;
+  }
 }
 
+/**
+ * Fills a shape: `inside` says which pixels belong to it, `shade` colours them, and every
+ * pixel on the edge gets the outline colour, so each shape reads clearly against the rock.
+ */
+function shape(p: Pix, inside: (x: number, y: number) => boolean, shade: (x: number, y: number) => RGB, outline: RGB | null) {
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      if (!inside(x, y)) continue;
+      const edge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1);
+      p.set(x, y, edge && outline ? outline : shade(x, y));
+    }
+  }
+}
+
+/** Smooth value noise (-1..1), so rock has soft light and dark patches instead of static. */
+function smooth(R: () => number, cells = 4): number[] {
+  const G = cells + 1;
+  const grid = Array.from({ length: G * G }, () => R() * 2 - 1);
+  const out: number[] = [];
+  const ease = (t: number) => t * t * (3 - 2 * t);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const gx = (x / N) * cells, gy = (y / N) * cells;
+      const x0 = Math.floor(gx), y0 = Math.floor(gy), fx = ease(gx - x0), fy = ease(gy - y0);
+      const a = grid[y0 * G + x0], b = grid[y0 * G + x0 + 1], c = grid[(y0 + 1) * G + x0], d = grid[(y0 + 1) * G + x0 + 1];
+      out.push(a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy);
+    }
+  }
+  return out;
+}
+
+const MAT_BASE: Record<number, string> = {
+  [DIRT]: "#6b4a2f", [STONE]: "#6a6e77", [GRANITE]: "#7b625e", [BASALT]: "#30333c",
+  [BEDROCK]: "#17181d", [CONCRETE]: "#8b8e95",
+};
+
+/** Rounded stones with a lit top edge and a shadowed bottom edge (wraps around the tile edges). */
+function cobbles(p: Pix, R: () => number, base: RGB, count: number, lift: number) {
+  for (let k = 0; k < count; k++) {
+    const cx = R() * N, cy = R() * N, rx = 1.8 + R() * 1.8, ry = 1.4 + R() * 1.2;
+    const fill = tone(base, lift * (0.6 + R() * 0.6));
+    const inE = (x: number, y: number) => {
+      let dx = x - cx, dy = y - cy;
+      if (dx > N / 2) dx -= N;
+      if (dx < -N / 2) dx += N;
+      if (dy > N / 2) dy -= N;
+      if (dy < -N / 2) dy += N;
+      return (dx / rx) ** 2 + (dy / ry) ** 2 <= 1;
+    };
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        if (!inE(x, y)) continue;
+        const top = !inE(x, (y + N - 1) % N), bottom = !inE(x, (y + 1) % N);
+        p.set(x, y, top ? tone(fill, 0.18) : bottom ? tone(base, -0.32) : fill);
+      }
+    }
+  }
+}
+
+function speck(p: Pix, R: () => number, col: string, n: number, w = 1) {
+  const c = hex(col);
+  for (let i = 0; i < n; i++) {
+    const x = Math.floor(R() * N), y = Math.floor(R() * N);
+    for (let k = 0; k < w; k++) p.set((x + k) % N, y, c);
+  }
+}
+
+function paintMaterial(mat: number, seed: number): Pix {
+  const R = rng(seed);
+  const p = new Pix();
+  const base = hex(MAT_BASE[mat]);
+  const n = smooth(R);
+  const amp = mat === CONCRETE ? 0.04 : 0.11;
+  for (let i = 0; i < N * N; i++) p.px[i] = tone(base, n[i] * amp + (R() - 0.5) * 0.06);
+  if (mat === DIRT) {
+    // dark clumps, a few pebbles with a highlight, and lighter grains
+    cobbles(p, R, tone(base, -0.12), 4, 0);
+    for (let i = 0; i < 3; i++) {
+      const x = Math.floor(R() * (N - 2)), y = Math.floor(R() * (N - 2));
+      p.set(x, y, hex("#a08b76"));
+      p.set(x + 1, y, hex("#8a7664"));
+      p.set(x, y + 1, hex("#7a6757"));
+      p.set(x + 1, y + 1, hex("#3e2a1a"));
+    }
+    speck(p, R, "#86613f", 10);
+  } else if (mat === STONE) {
+    cobbles(p, R, base, 6, 0.08);
+    speck(p, R, "#555861", 6);
+  } else if (mat === GRANITE) {
+    cobbles(p, R, base, 3, 0.05);
+    speck(p, R, "#b58c85", 9, 2); // pink feldspar
+    speck(p, R, "#e2d8d3", 7); // quartz
+    speck(p, R, "#2a2222", 8); // biotite
+  } else if (mat === BASALT) {
+    // vertical cooling joints
+    for (let k = 0; k < 2; k++) {
+      let x = Math.floor(R() * N);
+      for (let y = 0; y < N; y++) {
+        if (R() < 0.15) x = (x + (R() < 0.5 ? 1 : N - 1)) % N;
+        p.set(x, y, tone(base, -0.35));
+        p.set((x + 1) % N, y, tone(base, 0.12));
+      }
+    }
+    speck(p, R, "#464b57", 10);
+  } else if (mat === BEDROCK) {
+    for (let k = 0; k < N; k += 5) for (let i = 0; i < N; i++) p.set((i + k) % N, i, tone(base, 0.12));
+  } else if (mat === CONCRETE) {
+    for (let i = 0; i < N; i++) {
+      p.set(i, N - 1, tone(base, -0.2));
+      p.set(N - 1, i, tone(base, -0.2));
+      p.set(i, 0, tone(base, 0.12));
+    }
+  }
+  return p;
+}
+
+const pixCache = new Map<string, Pix>();
+function materialPix(mat: number, v: number): Pix {
+  const key = `${mat}.${v}`;
+  let p = pixCache.get(key);
+  if (!p) pixCache.set(key, (p = paintMaterial(mat, mat * 977 + v * 131)));
+  return p;
+}
+
+const cache = new Map<string, HTMLCanvasElement>();
 function cached(key: string, paint: () => HTMLCanvasElement): HTMLCanvasElement {
   let c = cache.get(key);
   if (!c) cache.set(key, (c = paint()));
   return c;
 }
 
-// first colour is the base, the rest are speckles (the last one doubles as pebble colour)
-const PALETTES: Record<number, string[]> = {
-  [DIRT]: ["#6b4a2f", "#7b5636", "#5b3e27", "#86613f", "#4f3522", "#93704d"],
-  [STONE]: ["#666a73", "#747883", "#5a5d66", "#80848e", "#4f525a", "#8d919b"],
-  [GRANITE]: ["#75605d", "#8a716d", "#5f4d4b", "#a08580", "#4a3b3a", "#b3a09a"],
-  [BASALT]: ["#30333c", "#3a3e48", "#272a31", "#454a55", "#1f2127", "#545a66"],
-  [BEDROCK]: ["#16171c", "#202128", "#0e0f12", "#2a2b33"],
-  [CONCRETE]: ["#8b8e95", "#979aa1", "#80838a", "#a2a5ab"],
-};
-
-function paintMaterial(g: CanvasRenderingContext2D, mat: number, seed: number) {
-  const R = rng(seed);
-  const pal = PALETTES[mat];
-  g.fillStyle = pal[0];
-  g.fillRect(0, 0, N, N);
-  for (let i = 0; i < 60; i++) {
-    g.fillStyle = pal[1 + Math.floor(R() * (pal.length - 1))];
-    g.fillRect(Math.floor(R() * N), Math.floor(R() * N), 1, 1);
-  }
-  for (let i = 0; i < 3; i++) {
-    const x = Math.floor(R() * (N - 2)), y = Math.floor(R() * (N - 1));
-    g.fillStyle = pal[pal.length - 1];
-    g.fillRect(x, y, 2, 1);
-    g.fillStyle = "rgba(0,0,0,.25)";
-    g.fillRect(x, y + 1, 2, 1);
-  }
-  if (mat === CONCRETE) {
-    g.fillStyle = "rgba(0,0,0,.2)";
-    g.fillRect(0, N - 1, N, 1);
-    g.fillRect(N - 1, 0, 1, N);
-  }
-  if (mat === BEDROCK) {
-    g.fillStyle = "rgba(255,255,255,.05)";
-    for (let k = 0; k < N; k += 5) for (let i = 0; i < N; i++) g.fillRect((i + k) % N, i, 1, 1);
-  }
-}
-
 export function materialTex(mat: number, v: number): HTMLCanvasElement {
-  return cached(`m${mat}.${v}`, () => {
-    const [c, g] = make();
-    paintMaterial(g, mat, mat * 977 + v * 131);
-    return c;
-  });
+  return cached(`m${mat}.${v}`, () => materialPix(mat, v).canvas());
 }
 
 /** Back wall of a dug-out tunnel: the rock of that depth, much darker. */
 export function wallTex(mat: number, v: number): HTMLCanvasElement {
   return cached(`w${mat}.${v}`, () => {
-    const [c, g] = make();
-    paintMaterial(g, mat, mat * 977 + v * 131 + 7);
-    g.fillStyle = "rgba(8,6,12,.66)";
-    g.fillRect(0, 0, N, N);
-    return c;
+    const p = materialPix(mat, v).clone();
+    p.px = p.px.map((c) => (c ? tone(c, -0.66) : c));
+    return p.canvas();
   });
+}
+
+// ---------------------------------------------------------------- ores
+
+const NUGGETS: [number, number][][] = [
+  [[0, 0], [1, 0], [0, 1], [1, 1]],
+  [[0, 0], [1, 0], [2, 0], [1, 1], [2, 1]],
+  [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]],
+  [[0, 0], [1, 0], [1, 1]],
+  [[0, 0], [1, 0], [1, 1], [2, 1], [2, 2]],
+];
+
+/** One ore nugget: lit top-left pixel, ore colour, dark outline on the lower right. */
+function nugget(p: Pix, x: number, y: number, form: [number, number][], col: RGB, light: RGB) {
+  const has = (px: number, py: number) => form.some(([a, b]) => a === px - x && b === py - y);
+  const dark = tone(col, -0.55);
+  for (const [a, b] of form) {
+    const px = x + a, py = y + b;
+    p.set(px, py, !has(px, py - 1) && !has(px - 1, py) ? light : col);
+    if (!has(px + 1, py)) p.set(px + 1, py, dark);
+    if (!has(px, py + 1)) p.set(px, py + 1, dark);
+  }
+}
+
+function oreColors(id: ItemId): [RGB, RGB] {
+  const col = hex(ITEMS[id].color);
+  return [col, id === "coal" ? hex("#6b6b78") : tone(col, 0.5)];
+}
+
+function oreNuggets(p: Pix, id: ItemId, R: () => number, count: number, area = [1, 12]) {
+  const [col, light] = oreColors(id);
+  for (let k = 0; k < count; k++) {
+    const x = area[0] + Math.floor(R() * (area[1] - area[0])), y = area[0] + Math.floor(R() * (area[1] - area[0]));
+    nugget(p, x, y, NUGGETS[Math.floor(R() * NUGGETS.length)], col, light);
+  }
+}
+
+// ---------------------------------------------------------------- gems
+
+/** Brilliant cut (diamond, ruby): a flat crown on top and a pointed pavilion below. */
+function brilliant(p: Pix, cx: number, cy: number, s: number, base: RGB, white = false) {
+  const a = Math.ceil(s / 2);
+  const hw = (y: number) => (y <= cy ? s - (cy - y) : s - (y - cy));
+  const inside = (x: number, y: number) => y >= cy - a && y <= cy + s && Math.abs(x - cx) <= hw(y);
+  shape(p, inside, (x, y) => {
+    if (y === cy - a + 1) return tone(base, white ? 0.75 : 0.5); // table
+    if (y === cy) return tone(base, -0.15); // girdle
+    if (y < cy) return x < cx ? tone(base, 0.35) : x > cx + 1 ? tone(base, -0.2) : base;
+    return x < cx ? tone(base, 0.2) : x > cx ? tone(base, -0.35) : base;
+  }, tone(base, -0.6));
+  p.set(cx - hw(cy - a) + 1, cy - a + 1, [255, 255, 255]);
+  if (s >= 5) p.set(cx - 2, cy + 2, [255, 255, 255]);
+}
+
+/** Step cut (emerald): an octagon with rings of facets around a flat table. */
+function stepCut(p: Pix, cx: number, cy: number, hw: number, hh: number, base: RGB) {
+  const ring = (x: number, y: number) => Math.min(hw - Math.abs(x - cx), hh - Math.abs(y - cy));
+  const inside = (x: number, y: number) => {
+    const dx = hw - Math.abs(x - cx), dy = hh - Math.abs(y - cy);
+    return dx >= 0 && dy >= 0 && dx + dy >= 1;
+  };
+  shape(p, inside, (x, y) => {
+    const k = ring(x, y);
+    if (k <= 1) return y < cy || x < cx ? tone(base, 0.3) : tone(base, -0.3);
+    if (k === 2) return tone(base, -0.12);
+    return tone(base, 0.15 + (cy - y) * 0.04);
+  }, tone(base, -0.6));
+  p.set(cx - hw + 2, cy - hh + 2, [255, 255, 255]);
+}
+
+/** Cushion cut (sapphire): a rounded oval, lit from the top left, with a star of facets. */
+function cushion(p: Pix, cx: number, cy: number, rx: number, ry: number, base: RGB) {
+  const inside = (x: number, y: number) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
+  shape(p, inside, (x, y) => {
+    const nx = (x - cx) / rx, ny = (y - cy) / ry;
+    const facet = Math.abs(Math.abs(x - cx) - Math.abs(y - cy)) < 0.6 ? 0.12 : 0;
+    return tone(base, -(nx + ny) * 0.32 + facet);
+  }, tone(base, -0.6));
+  p.set(Math.round(cx - rx / 2), Math.round(cy - ry / 2), [255, 255, 255]);
+  p.set(Math.round(cx - rx / 2) + 1, Math.round(cy - ry / 2), tone(base, 0.6));
+}
+
+/** A cluster of pointed crystals (amethyst), each with a lit and a shaded side. */
+function crystals(p: Pix, list: [number, number, number][], base: RGB) {
+  for (const [cx, top, bottom] of list) {
+    const inside = (x: number, y: number) =>
+      y >= top && y <= bottom && (y === top ? x === cx : Math.abs(x - cx) <= 1);
+    shape(p, inside, (x) => (x < cx ? tone(base, 0.4) : x > cx ? tone(base, -0.3) : base), tone(base, -0.6));
+    p.set(cx, top + 1, tone(base, 0.65));
+  }
+}
+
+function drawGem(p: Pix, id: ItemId, cx: number, cy: number, big: boolean) {
+  const base = hex(ITEMS[id].color);
+  if (id === "diamond") brilliant(p, cx, cy, big ? 6 : 3, base, true);
+  else if (id === "ruby") brilliant(p, cx, cy, big ? 6 : 3, base);
+  else if (id === "emerald") stepCut(p, cx, cy, big ? 6 : 3, big ? 4 : 2, base);
+  else if (id === "sapphire") cushion(p, cx, cy, big ? 6 : 3, big ? 5 : 2.6, base);
+  else {
+    const list: [number, number, number][] = big
+      ? [[5, 5, 13], [8, 2, 13], [11, 6, 13]]
+      : [[cx - 2, cy - 1, cy + 3], [cx + 1, cy - 3, cy + 3]];
+    crystals(p, list, base);
+  }
 }
 
 export function oreTex(tile: number, mat: number, v: number): HTMLCanvasElement {
   return cached(`o${tile}.${mat}.${v}`, () => {
-    const [c, g] = make();
-    g.drawImage(materialTex(mat, v), 0, 0);
-    const def = ITEMS[ORES[tile - ORE0]];
+    const p = materialPix(mat, v).clone();
+    const id = ORES[tile - ORE0];
     const R = rng(tile * 7919 + mat * 31 + v * 3);
-    const light = def.kind === "ore" && def.color === "#26262c" ? "#5c5c66" : shade(def.color, 0.45);
-    const dark = shade(def.color, -0.5);
-    const px = (x: number, y: number, col: string) => { g.fillStyle = col; g.fillRect(x, y, 1, 1); };
-    if (def.kind === "gem") {
-      // one or two faceted crystals with a sparkle
-      const count = R() < 0.5 ? 2 : 1;
-      for (let k = 0; k < count; k++) {
-        const r = count === 2 ? 2 : 3;
-        const cx = r + 1 + Math.floor(R() * (N - 2 * r - 2)), cy = r + 1 + Math.floor(R() * (N - 2 * r - 2));
-        for (let dy = -r; dy <= r; dy++) {
-          for (let dx = -r; dx <= r; dx++) {
-            const d = Math.abs(dx) + Math.abs(dy);
-            if (d <= r) px(cx + dx, cy + dy, d === r ? dark : dx < 0 || dy < 0 ? light : def.color);
-          }
-        }
-        px(cx - 1, cy - 1, "#ffffff");
-      }
-    } else {
-      // a few nuggets with a highlight and a shadow
-      const count = 4 + Math.floor(R() * 3);
-      for (let k = 0; k < count; k++) {
-        const w = 2 + Math.floor(R() * 2), h = 2;
-        const x = 1 + Math.floor(R() * (N - w - 1)), y = 1 + Math.floor(R() * (N - h - 2));
-        g.fillStyle = def.color;
-        g.fillRect(x, y, w, h);
-        px(x, y, light);
-        g.fillStyle = dark;
-        g.fillRect(x, y + h, w, 1);
-      }
-    }
-    return c;
+    if (ITEMS[id].kind === "gem") {
+      // one cut gem sitting in the rock, with a couple of glints around it
+      const cx = 5 + Math.floor(R() * 6), cy = 5 + Math.floor(R() * 6);
+      drawGem(p, id, cx, cy, false);
+      for (let i = 0; i < 2; i++) p.set(Math.floor(R() * N), Math.floor(R() * N), tone(hex(ITEMS[id].color), 0.7));
+    } else oreNuggets(p, id, R, 4 + Math.floor(R() * 2));
+    return p.canvas();
   });
 }
+
+// ---------------------------------------------------------------- cracks & grass
 
 // crack paths from the middle outwards; later stages draw more of each path
 const CRACKS: [number, number][][] = (() => {
@@ -122,13 +315,13 @@ const CRACKS: [number, number][][] = (() => {
   for (let b = 0; b < 6; b++) {
     let x = 7.5, y = 7.5;
     const ang = (b / 6) * Math.PI * 2 + R() * 0.5;
-    const p: [number, number][] = [];
+    const path: [number, number][] = [];
     for (let s = 0; s < 9; s++) {
       x += Math.cos(ang) + (R() - 0.5) * 0.9;
       y += Math.sin(ang) + (R() - 0.5) * 0.9;
-      p.push([Math.round(x), Math.round(y)]);
+      path.push([Math.round(x), Math.round(y)]);
     }
-    paths.push(p);
+    paths.push(path);
   }
   return paths;
 })();
@@ -136,11 +329,13 @@ const CRACKS: [number, number][][] = (() => {
 /** Crack overlay, stage 1 (a hairline) to 4 (about to break). */
 export function crackTex(stage: number): HTMLCanvasElement {
   return cached(`c${stage}`, () => {
-    const [c, g] = make();
-    CRACKS.forEach((p, i) => {
+    const c = document.createElement("canvas");
+    c.width = c.height = N;
+    const g = c.getContext("2d")!;
+    CRACKS.forEach((path, i) => {
       if (stage < 2 && i > 2) return;
-      const n = Math.ceil((p.length * stage) / 4);
-      for (const [x, y] of p.slice(0, n)) {
+      const n = Math.ceil((path.length * stage) / 4);
+      for (const [x, y] of path.slice(0, n)) {
         g.fillStyle = "rgba(10,8,8,.85)";
         g.fillRect(x, y, 1, 1);
         g.fillStyle = "rgba(255,255,255,.14)";
@@ -154,7 +349,10 @@ export function crackTex(stage: number): HTMLCanvasElement {
 /** A strip of grass drawn on top of the surface dirt (16×5). */
 export function grassTex(v: number): HTMLCanvasElement {
   return cached(`g${v}`, () => {
-    const [c, g] = make(N, 5);
+    const c = document.createElement("canvas");
+    c.width = N;
+    c.height = 5;
+    const g = c.getContext("2d")!;
     const R = rng(300 + v);
     g.fillStyle = "#4caf50";
     g.fillRect(0, 2, N, 2);
@@ -169,15 +367,40 @@ export function grassTex(v: number): HTMLCanvasElement {
   });
 }
 
-const ROCK_TILE: Partial<Record<ItemId, number>> = { dirt: DIRT, stone: STONE, granite: GRANITE, basalt: BASALT };
+// ---------------------------------------------------------------- item icons
+
+const ROCK_MAT: Partial<Record<ItemId, number>> = { dirt: DIRT, stone: STONE, granite: GRANITE, basalt: BASALT };
+
+/** A loose chunk of rock (transparent around it), lit from the top left. */
+function lump(p: Pix, mat: number, seed: number) {
+  const R = rng(seed);
+  const src = materialPix(mat, 0);
+  const wob = Array.from({ length: 12 }, () => 0.85 + R() * 0.25);
+  const inside = (x: number, y: number) => {
+    const dx = (x - 7.5) / 6.6, dy = (y - 8.5) / 5.4;
+    const a = Math.atan2(dy, dx);
+    const r = wob[Math.floor(((a + Math.PI) / (Math.PI * 2)) * 12) % 12];
+    return dx * dx + dy * dy <= r * r;
+  };
+  shape(p, inside, (x, y) => tone(src.get(x, y) ?? hex(MAT_BASE[mat]), ((7.5 - x) + (8.5 - y)) * 0.025),
+    tone(hex(MAT_BASE[mat]), -0.6));
+}
+
 const icons = new Map<ItemId, string>();
 
-/** Data URL of a 16×16 icon for the inventory and the market. */
+/** Data URL of a 16×16 icon: rock and ore as a loose chunk, gems as a cut stone without rock. */
 export function itemIcon(id: ItemId): string {
   let url = icons.get(id);
   if (!url) {
-    const rock = ROCK_TILE[id];
-    url = (rock !== undefined ? materialTex(rock, 0) : oreTex(oreTile(id), STONE, 1)).toDataURL();
+    const p = new Pix();
+    const kind = ITEMS[id].kind;
+    if (kind === "gem") drawGem(p, id, 8, id === "amethyst" ? 8 : 6, true);
+    else if (kind === "rock") lump(p, ROCK_MAT[id]!, 11);
+    else {
+      lump(p, STONE, 23);
+      oreNuggets(p, id, rng(id.length * 97), 4, [4, 10]);
+    }
+    url = p.canvas().toDataURL();
     icons.set(id, url);
   }
   return url;
