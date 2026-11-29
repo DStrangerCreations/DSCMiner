@@ -135,7 +135,7 @@ export class UI {
     this.title.innerHTML = `<div class="t-wrap" style="width:${w}px">
         <div class="t-dsc">[DSC]<span>_</span></div>
         <div class="t-name">MINER</div>
-        <canvas class="t-banner" aria-label="A drill tank breaking into a diamond deep in the mine"></canvas>
+        <canvas class="t-banner" aria-label="A drill tank breaking into a vein of iron"></canvas>
         <div class="t-buttons">
           <button data-tact="new">${this.confirmNew ? "Sure? This ends your run" : "New game"}</button>
           <button class="primary" data-tact="continue" ${this.resume ? "" : "disabled"}>Continue</button>
@@ -253,7 +253,7 @@ export class UI {
 
   private accountHtml(compact = false): string {
     const u = this.user;
-    if (!u) return `<button class="google" data-act="signin"><b>G</b> Sign in with Google</button>`;
+    if (!u) return `<button class="google" data-act="signin">Sign in with Google</button>`;
     const pic = u.photo ? `<img src="${u.photo}" alt="" referrerpolicy="no-referrer">` : `<i>${u.name.slice(0, 1)}</i>`;
     return `<div class="account">${pic}<span>${compact ? "" : "Signed in as "}<b>${u.name}</b></span><button class="ghost" data-act="signout">Sign out</button></div>`;
   }
