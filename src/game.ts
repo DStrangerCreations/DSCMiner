@@ -132,7 +132,7 @@ export class Game {
     const sameSize = tiles.length === W * H;
     this.world = new World(sameSize ? s.seed : Math.floor(Math.random() * 2 ** 31), sameSize ? tiles : undefined);
     this.mode = s.mode === "creative" ? "creative" : "sandbox";
-    this.money = s.money;
+    this.money = Number.isFinite(s.money) ? Math.max(0, s.money) : START_MONEY;
     const l: Partial<Levels> = s.levels ?? {};
     // version 1 had 6 levels per part; now every tier takes 3 upgrades
     const scale = s.v === 1 ? STEPS : 1;
@@ -144,8 +144,8 @@ export class Game {
         if (st && st.id in ITEMS && st.n > 0) this.slots[i] = { id: st.id, n: Math.floor(st.n) };
       });
     } else for (const id of s.inv ?? []) if (id in ITEMS) this.addItem(id); // older saves: a flat list
-    this.fuel = Math.min(s.fuel, this.tank);
-    this.hull = Math.max(1, s.hull);
+    this.fuel = Number.isFinite(s.fuel) ? Math.max(0, Math.min(s.fuel, this.tank)) : this.tank;
+    this.hull = Number.isFinite(s.hull) ? Math.max(1, Math.min(HULL.max, s.hull)) : HULL.max;
     this.clock = s.clock ?? DAY.length * 0.05;
     this.lastDeath = s.lastDeath ?? this.clock;
     this.stats = { ...newStats(), ...(s.stats ?? {}) };
@@ -153,9 +153,18 @@ export class Game {
     this.led = !!s.led;
     this.boostOwned = !!s.boost;
     this.checkpoints = sameSize ? { ...(s.checkpoints ?? {}) } : {};
-    this.crates = sameSize ? (s.crates ?? []).filter((c) => c && Array.isArray(c.slots)) : [];
-    this.paints = [...new Set([...(s.paints ?? []), ...PAINTS.filter((p) => p.price === 0).map((p) => p.id)])];
-    this.paint = { ...(s.paint ?? {}) };
+    const okStack = (st: Stack | null) => (st && st.id in ITEMS && Number.isFinite(st.n) && st.n > 0 ? { id: st.id, n: Math.floor(st.n) } : null);
+    this.crates = sameSize && Array.isArray(s.crates)
+      ? s.crates.filter((c) => c && Number.isInteger(c.c) && Number.isInteger(c.r) && Array.isArray(c.slots))
+        .slice(0, 50).map((c) => ({ c: c.c, r: c.r, slots: c.slots.slice(0, STACK_SLOTS).map(okStack).concat(emptySlots()).slice(0, STACK_SLOTS) }))
+      : [];
+    this.paints = [...new Set([...(Array.isArray(s.paints) ? s.paints : []), ...PAINTS.filter((p) => p.price === 0).map((p) => p.id)])]
+      .filter((id) => paintById(id));
+    // only colours from the paint shop
+    this.paint = {};
+    for (const [part, color] of Object.entries(s.paint ?? {})) {
+      if (PAINTS.some((p) => p.color === color)) this.paint[part as PaintPart] = color;
+    }
     this.col = Math.floor(s.x + 0.5);
     this.row = Math.floor(s.y + 0.5);
     if (!sameSize || this.world.solid(this.col, this.row)) this.toSpawn();

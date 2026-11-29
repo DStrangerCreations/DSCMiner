@@ -23,6 +23,20 @@ export function rng(seed: number): () => number {
 
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+/** Makes outside text (names, URLs, key names) safe to put inside HTML. */
+export const esc = (v: unknown) =>
+  String(v).replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" })[c]!);
+
+/** Only https image URLs (a profile photo), escaped for an attribute; anything else gives null. */
+export const safeImageUrl = (v: unknown) => {
+  try {
+    const u = new URL(String(v));
+    return u.protocol === "https:" ? esc(u.href) : null;
+  } catch {
+    return null;
+  }
+};
+
 /** Money is in euros. */
 export const money = (n: number) => "€" + Math.floor(n).toLocaleString("en-US");
 

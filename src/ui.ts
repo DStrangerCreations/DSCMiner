@@ -16,7 +16,7 @@ import { UI_SCALE, ZOOM, setUiScale, setZoom, settings } from "./settings";
 import { drawTank } from "./tank";
 import { itemIcon } from "./textures";
 import { DEPTH, LAYERS } from "./world";
-import { money } from "./util";
+import { esc, money, safeImageUrl } from "./util";
 
 export type PanelKind =
   | "garage" | "market" | "fuel" | "paint" | "inventory" | "rescue" | "menu" | "options" | "achievements" | "newgame" | "cloud";
@@ -254,8 +254,9 @@ export class UI {
   private accountHtml(compact = false): string {
     const u = this.user;
     if (!u) return `<button class="google" data-act="signin">Sign in with Google</button>`;
-    const pic = u.photo ? `<img src="${u.photo}" alt="" referrerpolicy="no-referrer">` : `<i>${u.name.slice(0, 1)}</i>`;
-    return `<div class="account">${pic}<span>${compact ? "" : "Signed in as "}<b>${u.name}</b></span><button class="ghost" data-act="signout">Sign out</button></div>`;
+    const photo = safeImageUrl(u.photo);
+    const pic = photo ? `<img src="${photo}" alt="" referrerpolicy="no-referrer">` : `<i>${esc(u.name.slice(0, 1))}</i>`;
+    return `<div class="account">${pic}<span>${compact ? "" : "Signed in as "}<b>${esc(u.name)}</b></span><button class="ghost" data-act="signout">Sign out</button></div>`;
   }
 
   /** A new layer reached for the first time: its name big in the middle of the screen. */
@@ -271,7 +272,7 @@ export class UI {
   }
 
   private refreshHint() {
-    const k = (a: Action) => `<kbd>${keyLabel(keys[a])}</kbd>`;
+    const k = (a: Action) => `<kbd>${esc(keyLabel(keys[a]))}</kbd>`;
     const boost = this.game.boostOwned ? ` · ${k("boost")} boost` : "";
     this.hint.innerHTML = `${k("up")}${k("left")}${k("down")}${k("right")} drive &amp; drill · ${k("inventory")} inventory · ${k("interact")} use${boost} · <kbd>Esc</kbd> menu`;
     this.last.delete("prompt");
@@ -334,7 +335,7 @@ export class UI {
     }
 
     const b = !this.isOpen() ? g.building() : null;
-    const text = b ? `<kbd>${keyLabel(keys.interact)}</kbd> ${b.name}` : "";
+    const text = b ? `<kbd>${esc(keyLabel(keys.interact))}</kbd> ${b.name}` : "";
     if (this.last.get("prompt") !== text) {
       this.last.set("prompt", text);
       this.prompt.innerHTML = text;
@@ -400,7 +401,7 @@ export class UI {
       </div>`;
     const skill = `<div class="card skill">
         <div class="card-top"><h3>Turbo Boost</h3><span class="tier" style="--c:#ff8a1e">Skill</span></div>
-        <p>Press <kbd>${keyLabel(keys.boost)}</kbd> to drive twice as fast for ${BOOST.duration} s, once every ${BOOST.cooldown} s. Uses ${BOOST.fuel}× fuel while it burns.</p>
+        <p>Press <kbd>${esc(keyLabel(keys.boost))}</kbd> to drive twice as fast for ${BOOST.duration} s, once every ${BOOST.cooldown} s. Uses ${BOOST.fuel}× fuel while it burns.</p>
         ${g.boostOwned ? `<button disabled>Owned</button>` : `<button class="buy" data-act="boost" ${g.money < BOOST.price ? "disabled" : ""}>Buy skill<span>${money(BOOST.price)}</span></button>`}
       </div>`;
     return `<div class="garage"><div class="show"><canvas class="preview"></canvas>${repair}${skill}</div><div class="cards">${cards}</div></div>`;
@@ -527,7 +528,7 @@ export class UI {
   private options(): string {
     const rows = ACTIONS.map((a) => `<tr><td>${a.label}</td><td>
         <button class="bind${this.capture === a.key ? " waiting" : ""}" data-act="bind" data-a="${a.key}">
-          ${this.capture === a.key ? "Press a key…" : keyLabel(keys[a.key])}</button></td></tr>`).join("");
+          ${this.capture === a.key ? "Press a key…" : esc(keyLabel(keys[a.key]))}</button></td></tr>`).join("");
     const zoom = Math.round(settings.zoom * 100), ui = Math.round(settings.ui * 100);
     return `<h3 class="sub">Account</h3>
       <p class="hint">Sign in to save your game in the cloud and carry on on any device. Without internet it saves on this device and uploads later.</p>
@@ -576,7 +577,7 @@ export class UI {
     const when = (t?: number) => (t ? new Date(t).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "unknown");
     return `<p class="lead">Your Google account has a saved game. Which one do you want to play?</p>
       <div class="modes">
-        <button class="mode-card" data-act="usecloud"><b>Cloud save</b><span>Saved ${when(c.savedAt)} · ${money(c.money)}</span></button>
+        <button class="mode-card" data-act="usecloud"><b>Cloud save</b><span>Saved ${when(Number(c.savedAt))} · ${money(Number(c.money) || 0)}</span></button>
         <button class="mode-card" data-act="uselocal"><b>This device</b><span>Day ${g.day} · ${money(g.money)} · uploads to the cloud</span></button>
       </div>`;
   }
