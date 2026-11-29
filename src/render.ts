@@ -1,10 +1,11 @@
 // Draws the world, the shops, the tank, particles, day and night, and the underground darkness.
-import { LED } from "./config";
+import { DAY, LED } from "./config";
+import { drawSky } from "./sky";
 import { drawTank } from "./tank";
 import { DIRS, type Dir, type Game } from "./game";
 import { crackTex, grassTex, materialTex, oreTex, wallTex } from "./textures";
 import { AIR, BUILDINGS, DIRT, H, ORE0, SURF, W, materialAt, type Building } from "./world";
-import { clamp, rng } from "./util";
+import { clamp } from "./util";
 import { settings } from "./settings";
 
 const variant = (c: number, r: number) => ((Math.imul(c, 73856093) ^ Math.imul(r, 19349663)) >>> 0) & 3;
@@ -14,10 +15,6 @@ const VINTAGE = "Georgia, 'Times New Roman', serif";
 /** Darkness by depth (rows below the surface): a little at 100 m, nearly black below 2000 m. */
 const DARK_STOPS: [number, number][] = [[0, 0], [3, 0.12], [10, 0.35], [50, 0.68], [100, 0.82], [200, 0.9], [300, 0.95]];
 
-const STARS = (() => {
-  const R = rng(99);
-  return Array.from({ length: 90 }, () => [R(), R() * 0.85, 0.5 + R() * 1.4, R() * 6] as const);
-})();
 
 export class Renderer {
   private g: CanvasRenderingContext2D;
@@ -126,80 +123,10 @@ export class Renderer {
     g.globalAlpha = 1;
   }
 
-  // ---------------------------------------------------------------- sky: sun by day, moon and stars by night
-
   private sky(game: Game, camX: number, camY: number) {
-    const { g, w, h, ts } = this;
-    const horizon = SURF * ts - camY;
-    if (horizon <= 0) return; // fully underground: the tiles cover everything
-    const n = game.nightness;
-    const mix = (a: string, b: string) => {
-      const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
-      const ch = (s: number) => Math.round(((pa >> s) & 255) * (1 - n) + ((pb >> s) & 255) * n);
-      return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
-    };
-    const gr = g.createLinearGradient(0, horizon - 7 * ts, 0, horizon);
-    gr.addColorStop(0, mix("#5aa8f0", "#070a1c"));
-    gr.addColorStop(1, mix("#cfe8ff", "#1d2650"));
-    g.fillStyle = gr;
-    g.fillRect(0, 0, w, Math.min(h, horizon + 1));
-
-    if (n > 0) {
-      g.fillStyle = "#fff";
-      for (const [x, y, s, tw] of STARS) {
-        g.globalAlpha = n * (0.5 + 0.5 * Math.sin(game.time * 2 + tw));
-        g.fillRect(((x * w * 1.3 - camX * 0.03) % (w + 20)) - 10, y * (horizon - ts), s, s);
-      }
-      g.globalAlpha = 1;
-    }
-    // the sun crosses the sky by day, the moon by night
-    const p = game.dayPhase, light = 0.7;
-    const arc = (t: number) => [w * (0.1 + 0.8 * t) - camX * 0.04, horizon - ts * (1.5 + Math.sin(t * Math.PI) * 4.5)];
-    if (p < light) {
-      const [sx, sy] = arc(p / light);
-      g.fillStyle = "rgba(255,240,180,.25)";
-      g.beginPath();
-      g.arc(sx, sy, ts * 1.1, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = "#fff4c2";
-      g.beginPath();
-      g.arc(sx, sy, ts * 0.7, 0, Math.PI * 2);
-      g.fill();
-    } else {
-      const [mx, my] = arc((p - light) / (1 - light));
-      g.fillStyle = "#e8ecf6";
-      g.beginPath();
-      g.arc(mx, my, ts * 0.55, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = mix("#cfe8ff", "#0d1330");
-      g.beginPath();
-      g.arc(mx + ts * 0.22, my - ts * 0.12, ts * 0.48, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.fillStyle = `rgba(255,255,255,${0.85 * (1 - n * 0.75)})`;
-    for (let i = 0; i < 5; i++) {
-      const x = ((i * 420 + game.time * 8 - camX * 0.15) % (w + 400)) - 200;
-      const y = horizon - (3.4 + (i % 3) * 0.9) * ts;
-      for (const [dx, dy, r] of [[0, 0, 0.55], [0.5, -0.2, 0.7], [1.1, 0, 0.5]]) {
-        g.beginPath();
-        g.arc(x + dx * ts, y + dy * ts, r * ts, 0, Math.PI * 2);
-        g.fill();
-      }
-    }
-    // two layers of hills, moving slower than the ground (parallax)
-    const hills = (speed: number, amp: number, base: number, day: string, night: string) => {
-      g.fillStyle = mix(day, night);
-      g.beginPath();
-      g.moveTo(0, horizon);
-      for (let x = 0; x <= w; x += 8) {
-        const wx = x + camX * speed;
-        g.lineTo(x, horizon - base * ts - Math.sin(wx / 230) * amp * ts - Math.sin(wx / 97) * amp * 0.4 * ts);
-      }
-      g.lineTo(w, horizon);
-      g.fill();
-    };
-    hills(0.2, 0.9, 1.6, "#8cc7a0", "#18223a");
-    hills(0.45, 0.6, 0.8, "#5fa86e", "#121a2c");
+    drawSky(this.g, this.w, this.h, this.ts, SURF * this.ts - camY, camX, {
+      time: game.time, dayPhase: game.dayPhase, nightness: game.nightness, dayLight: DAY.light / DAY.length,
+    });
   }
 
   private tiles(game: Game, camX: number, camY: number) {
