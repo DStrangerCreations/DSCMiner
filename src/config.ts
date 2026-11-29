@@ -78,5 +78,5 @@ export const JERRYCAN_FUEL = 0.25;
 export const DAY = { length: 600, light: 420 };
 /** Cracks in rock you stopped drilling heal after this many seconds, at this rate per second. */
 export const CRACK_HEAL = { after: 4, rate: 0.25 };
-/** Seconds between automatic saves. */
-export const AUTOSAVE = 300;
+/** Seconds between automatic saves: on this device every 5 minutes, to the cloud every 15. */
+export const AUTOSAVE = { local: 300, cloud: 900 };

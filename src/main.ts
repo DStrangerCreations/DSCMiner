@@ -16,11 +16,14 @@ const saved = loadSave();
 const game = new Game(saved);
 const renderer = new Renderer(document.getElementById("game") as HTMLCanvasElement);
 
-/** Always saves on this device; manual saves, purchases and the autosave also go to the cloud. */
+/**
+ * Always saves on this device (free). Only Save game and the 15-minute cloud autosave upload,
+ * and the cloud skips a save that didn't change, so a player costs as few writes as possible.
+ */
 function save(why: SaveReason = "local") {
   writeSave(game);
   recordHighscores(game);
-  if (why !== "local") cloud.push(game.toSave(), why === "manual");
+  if (why === "manual" || why === "cloud") cloud.push(game.toSave(), why === "manual");
 }
 
 const root = document.getElementById("ui")!;
@@ -120,7 +123,8 @@ setupTouch(root, {
 const STEP = 1 / 120;
 let acc = 0;
 let last = performance.now();
-let sinceSave = 0;
+let sinceLocal = 0;
+let sinceCloud = 0;
 
 function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -132,10 +136,14 @@ function frame(now: number) {
       game.update(STEP, input);
       acc -= STEP;
     }
-    sinceSave += dt;
-    if (sinceSave > AUTOSAVE) {
-      sinceSave = 0;
-      save("auto"); // the 5-minute autosave also goes to the cloud
+    sinceLocal += dt;
+    sinceCloud += dt;
+    if (sinceCloud > AUTOSAVE.cloud) {
+      sinceCloud = sinceLocal = 0;
+      save("cloud");
+    } else if (sinceLocal > AUTOSAVE.local) {
+      sinceLocal = 0;
+      save("local");
     }
   } else acc = 0;
   renderer.draw(game, dt);
@@ -147,8 +155,9 @@ requestAnimationFrame(frame);
 // leaving the page: keep progress on this device, and send any waiting cloud save
 addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    // closing or switching away: one last cloud save, so up to 15 minutes of play isn't lost
     save("local");
-    void cloud.flush();
+    void cloud.saveNow(game.toSave());
   }
 });
 addEventListener("pagehide", () => save("local"));

@@ -20,8 +20,8 @@ import { esc, money, safeImageUrl } from "./util";
 
 export type PanelKind =
   | "garage" | "market" | "fuel" | "paint" | "inventory" | "rescue" | "menu" | "options" | "achievements" | "newgame" | "cloud";
-/** Why the game is saved: by hand, after a purchase, the 5-minute autosave, or quietly (this device only). */
-export type SaveReason = "manual" | "shop" | "auto" | "local";
+/** Why the game is saved: "manual" (Save game) and "cloud" (the 15-minute autosave) also upload; the rest stays on this device. */
+export type SaveReason = "manual" | "cloud" | "shop" | "local";
 
 const $ = <T extends HTMLElement>(root: ParentNode, sel: string) => root.querySelector(sel) as T;
 const TOOL_INFO: Record<ToolId, string> = {

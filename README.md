@@ -45,8 +45,9 @@ choose Continue or New game. During development you can add `?nosave` to the URL
 ## Cloud saves
 
 Sign in with Google (title screen or Options) and your save goes to Firestore (`saves/{uid}`, only readable and writable
-by you, see `firestore.rules`). It uploads on Save game, after purchases and with the 5-minute autosave. Offline the
-game saves on the device and Firestore uploads the save once you are back online. On phones and tablets an on-screen
+by you, see `firestore.rules`). The game saves on this device every 5 minutes and after purchases; it uploads to the cloud on Save game,
+every 15 minutes and when you close the game, and only when something changed. Offline the game saves on the device
+and Firestore uploads the save once you are back online. A save holds only the dug-out tiles (a few KB). On phones and tablets an on-screen
 direction pad and buttons appear.
 
 ## Project layout

@@ -125,6 +125,14 @@ class Cloud {
     this.timer = window.setTimeout(() => void this.flush(), wait);
   }
 
+  /** Uploads right away (the page is being closed), if the game changed since the last upload. */
+  saveNow(save: SaveData) {
+    if (!this.user) return Promise.resolve();
+    clearTimeout(this.timer);
+    this.pending = save;
+    return this.flush();
+  }
+
   async flush() {
     const save = this.pending;
     if (!save || !this.user) return;
