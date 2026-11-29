@@ -154,8 +154,9 @@ button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
 .ctx { position: absolute; z-index: 5; min-width: 190px; display: grid; gap: 8px; padding: 10px; border-radius: 12px;
   background: #0f1220; border: 1px solid var(--blue); box-shadow: 0 16px 40px #000c; }
 .ctx b { font-size: 13px; }
-.ctx .amount { display: grid; gap: 6px; font-size: 13px; color: var(--dim); }
-.ctx input[type=number] { width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; }
+.ctx-head { display: flex; align-items: baseline; gap: 10px; }
+/* the amount to drop, top right */
+.ctx-head span { margin-left: auto; font: 800 15px/1 ui-monospace, monospace; color: var(--yellow); }
 .ctx input[type=range] { width: 100%; accent-color: var(--blue); }
 .ctx .row { display: flex; gap: 8px; justify-content: flex-end; }
 

@@ -395,15 +395,15 @@ export class UI {
     if (!c || !st) return "";
     const def = ITEMS[st.id];
     const body = c.ask
-      ? `<label class="amount">How many?
-           <input type="range" min="1" max="${st.n}" value="${st.n}" data-amount>
-           <input type="number" min="1" max="${st.n}" value="${st.n}" data-amount></label>
+      ? `<input type="range" min="1" max="${st.n}" value="${st.n}" data-amount aria-label="How many to drop">
          <div class="row"><button data-act="ctx-close">Cancel</button><button class="primary" data-act="ctx-drop">Drop</button></div>`
       : `<button data-act="ctx-ask">Drop…</button>`;
-    return `<div class="ctx" style="left:${c.x}px;top:${c.y}px"><b>${def.name} × ${st.n}</b>${body}</div>`;
+    // the head shows the item, and the amount you are about to drop in the top right corner
+    return `<div class="ctx" style="left:${c.x}px;top:${c.y}px">
+      <div class="ctx-head"><b>${def.name}</b><span data-amount-label>${c.ask ? st.n : `× ${st.n}`}</span></div>${body}</div>`;
   }
 
-  /** Keeps the slider and the number box of the drop menu in sync. */
+  /** Live updates: the zoom slider in Options and the amount slider of the drop menu. */
   private onAmount(e: Event) {
     const t = e.target as HTMLInputElement;
     if (t.matches("[data-zoom]")) {
@@ -412,9 +412,7 @@ export class UI {
       $(this.panel, "[data-zoom-label]").textContent = `${Math.round(settings.zoom * 100)}%`;
       return;
     }
-    if (!t.matches("[data-amount]")) return;
-    const max = Number(t.max), v = Math.max(1, Math.min(max, Math.floor(Number(t.value) || 1)));
-    this.panel.querySelectorAll<HTMLInputElement>("[data-amount]").forEach((el) => { if (el !== t) el.value = String(v); });
+    if (t.matches("[data-amount]")) $(this.panel, "[data-amount-label]").textContent = t.value;
   }
 
   // ---------------------------------------------------------------- buttons
@@ -435,10 +433,10 @@ export class UI {
       case "save": this.save(); this.toast("Game saved", "good"); return;
       case "bind": this.capture = btn.dataset.a as Action; this.render(); return;
       case "resetkeys": resetKeys(); this.refreshHint(); this.render(); return;
-      case "ctx-ask": if (this.ctx) { this.ctx.ask = true; this.render(); this.panel.querySelector<HTMLInputElement>("input[type=number]")?.select(); } return;
+      case "ctx-ask": if (this.ctx) { this.ctx.ask = true; this.render(); this.panel.querySelector<HTMLInputElement>("[data-amount]")?.focus(); } return;
       case "ctx-close": this.closeCtx(); return;
       case "ctx-drop": {
-        const n = Number(this.panel.querySelector<HTMLInputElement>("input[type=number][data-amount]")?.value);
+        const n = Number(this.panel.querySelector<HTMLInputElement>("[data-amount]")?.value);
         const d = this.ctx ? g.drop(this.ctx.i, n) : null;
         this.ctx = null;
         if (d) this.toast(`Dropped ${d.n}× ${ITEMS[d.id].name}`);
