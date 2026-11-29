@@ -1,20 +1,25 @@
 // Service worker: keeps a copy of the whole game on the device, so it also starts and runs offline.
 // Firebase requests (sign-in, cloud saves) go straight to the network; Firestore queues saves itself.
-const CACHE = "dscminer-v2";
+const CACHE = "dscminer-v3";
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     await cache.addAll(SHELL);
-    // every built file (including the parts that load later) is listed in the asset manifest
+    // the built files are listed in the asset manifest
     try {
       const manifest = await (await fetch("/asset-manifest.json", { cache: "no-store" })).json();
       const files = new Set();
-      for (const entry of Object.values(manifest)) {
-        if (entry.file) files.add("/" + entry.file);
+      // only the game itself: the Firebase parts are stored the first time a player signs in
+      const add = (key) => {
+        const entry = manifest[key];
+        if (!entry || files.has("/" + entry.file)) return;
+        files.add("/" + entry.file);
         for (const css of entry.css ?? []) files.add("/" + css);
-      }
+        for (const dep of entry.imports ?? []) add(dep);
+      };
+      for (const [key, entry] of Object.entries(manifest)) if (entry.isEntry) add(key);
       await cache.addAll([...files]);
     } catch {
       // no manifest (dev build): files are cached as they are used

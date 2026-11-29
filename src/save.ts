@@ -10,7 +10,7 @@ export function loadSave(): SaveData | null {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const data = JSON.parse(raw) as SaveData;
-    return (data?.v === 1 || data?.v === 2) && typeof data.world === "string" ? data : null;
+    return (data?.v === 1 || data?.v === 2) && (typeof data.world === "string" || typeof data.dug === "string") ? data : null;
   } catch {
     return null;
   }

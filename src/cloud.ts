@@ -12,8 +12,12 @@ const CONFIG = {
   appId: "1:87739849514:web:137d3da68a8598932bdc53",
 };
 const SIGNED_IN = "dscminer.cloud.v1"; // remembers that this device used cloud saves
-/** Purchases can come quickly one after another: upload at most this often (ms). */
-const THROTTLE = 20000;
+/** Purchases can come quickly one after another: upload at most once a minute (ms). */
+const THROTTLE = 60000;
+/** Even a manual save goes up at most this often (ms); mashing Save game costs no extra writes. */
+const MANUAL_GAP = 10000;
+/** A save without its timestamp: two saves with the same fingerprint are the same game state. */
+const fingerprint = (s: SaveData) => JSON.stringify({ ...s, savedAt: 0 });
 
 export interface CloudUser { uid: string; name: string; photo: string | null }
 
@@ -46,6 +50,8 @@ class Cloud {
   private pending: SaveData | null = null;
   private timer = 0;
   private lastPush = 0;
+  /** What the cloud holds now, so an unchanged game is never uploaded again. */
+  private lastSent = "";
 
   /** Restores a previous sign-in (without loading Firebase for players who never signed in). */
   async start() {
@@ -101,7 +107,9 @@ class Cloud {
     const snap = await fs.getDoc(fs.doc(db, "saves", this.user.uid));
     const raw = snap.exists() ? (snap.data().save as string) : null;
     try {
-      return raw ? (JSON.parse(raw) as SaveData) : null;
+      const save = raw ? (JSON.parse(raw) as SaveData) : null;
+      if (save) this.lastSent = fingerprint(save);
+      return save;
     } catch {
       return null;
     }
@@ -111,7 +119,8 @@ class Cloud {
   push(save: SaveData, now = false) {
     if (!this.user) return;
     this.pending = save;
-    const wait = now ? 0 : Math.max(0, THROTTLE - (Date.now() - this.lastPush));
+    const since = Date.now() - this.lastPush;
+    const wait = Math.max(0, (now ? MANUAL_GAP : THROTTLE) - since);
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => void this.flush(), wait);
   }
@@ -120,7 +129,10 @@ class Cloud {
     const save = this.pending;
     if (!save || !this.user) return;
     this.pending = null;
+    const print = fingerprint(save);
+    if (print === this.lastSent) return; // nothing changed since the last upload: no write
     this.lastPush = Date.now();
+    this.lastSent = print;
     const { fs, db } = await get();
     await fs.setDoc(fs.doc(db, "saves", this.user.uid), { save: JSON.stringify(save), savedAt: save.savedAt ?? Date.now() });
   }

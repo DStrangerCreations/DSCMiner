@@ -1,6 +1,6 @@
 // The mine: a grid of tiles, generated from a seed. One tile is 10 metres.
 import type { ItemId } from "./items";
-import { rng } from "./util";
+import { fromBase64, rng, toBase64 } from "./util";
 
 export const W = 128; // tiles wide
 export const SURF = 6; // first ground row; rows above it are sky
@@ -144,6 +144,45 @@ function generate(seed: number): Uint8Array {
     }
   }
   return t;
+}
+
+/** The freshly generated mine for a seed; kept for the last seed, so saving doesn't regenerate it every time. */
+let fresh: { seed: number; tiles: Uint8Array } | null = null;
+const freshTiles = (seed: number) => (fresh?.seed === seed ? fresh.tiles : (fresh = { seed, tiles: generate(seed) }).tiles);
+
+/**
+ * What you dug out, compared with the fresh mine from the same seed, as alternating run lengths
+ * (untouched, dug, untouched, …) in varints. A save then holds a few KB instead of the whole mine.
+ */
+export function encodeDug(world: World): string {
+  const base = freshTiles(world.seed), out: number[] = [];
+  const varint = (n: number) => {
+    while (n > 127) { out.push((n & 127) | 128); n >>>= 7; }
+    out.push(n);
+  };
+  let dug = false, run = 0;
+  for (let i = 0; i < world.tiles.length; i++) {
+    const d = world.tiles[i] === AIR && base[i] !== AIR;
+    if (d === dug) run++;
+    else { varint(run); dug = d; run = 1; }
+  }
+  varint(run);
+  return toBase64(Uint8Array.from(out));
+}
+
+/** Rebuilds a mine from its seed plus the dug-out tiles of a save. */
+export function decodeDug(seed: number, b64: string): World {
+  const world = new World(seed, freshTiles(seed).slice());
+  const bytes = fromBase64(b64);
+  let i = 0, pos = 0, dug = false;
+  while (i < bytes.length && pos < world.tiles.length) {
+    let n = 0, shift = 0, b: number;
+    do { b = bytes[i++]; n |= (b & 127) << shift; shift += 7; } while (b & 128 && i < bytes.length);
+    if (dug) world.tiles.fill(AIR, pos, Math.min(world.tiles.length, pos + n));
+    pos += n;
+    dug = !dug;
+  }
+  return world;
 }
 
 export class World {

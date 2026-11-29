@@ -7,10 +7,10 @@ import {
 import { ACHIEVEMENTS, newStats, tiersReached, type AchievementDef, type Stats } from "./achievements";
 import { ITEMS, ITEM_ORDER, type ItemId } from "./items";
 import {
-  AIR, BUILDINGS, H, LAYERS, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable, hardnessOf, itemOf, layerOf, materialAt,
+  AIR, BUILDINGS, H, LAYERS, decodeDug, encodeDug, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable, hardnessOf, itemOf, layerOf, materialAt,
   type Building,
 } from "./world";
-import { fromBase64, toBase64 } from "./util";
+import { fromBase64 } from "./util";
 import { PAINTS, paintById, type PaintPart, type Paintjob } from "./paint";
 
 export type Dir = "left" | "right" | "up" | "down";
@@ -31,7 +31,9 @@ export type ToolId = keyof typeof TOOL_PRICE;
 
 export interface SaveData {
   v: 1 | 2; seed: number; money: number; levels: Levels; slots?: (Stack | null)[]; inv?: ItemId[];
-  fuel: number; hull: number; x: number; y: number; world: string;
+  fuel: number; hull: number; x: number; y: number;
+  /** Older saves: the whole mine. Newer saves keep only `dug`, the tiles dug out of the mine for `seed`. */
+  world?: string; dug?: string;
   // added in v2
   mode?: Mode; clock?: number; lastDeath?: number; stats?: Stats; achieved?: Record<string, number>;
   led?: boolean; boost?: boolean; checkpoints?: Record<number, [number, number]>; crates?: Crate[];
@@ -127,10 +129,12 @@ export class Game {
   }
 
   private load(s: SaveData) {
-    const tiles = fromBase64(s.world);
+    const tiles = typeof s.world === "string" ? fromBase64(s.world) : null;
     // a save from an older, differently sized mine keeps its progress but gets a fresh mine
-    const sameSize = tiles.length === W * H;
-    this.world = new World(sameSize ? s.seed : Math.floor(Math.random() * 2 ** 31), sameSize ? tiles : undefined);
+    const sameSize = typeof s.dug === "string" || tiles?.length === W * H;
+    this.world = typeof s.dug === "string" && Number.isInteger(s.seed)
+      ? decodeDug(s.seed, s.dug)
+      : new World(sameSize ? s.seed : Math.floor(Math.random() * 2 ** 31), sameSize && tiles ? tiles : undefined);
     this.mode = s.mode === "creative" ? "creative" : "sandbox";
     this.money = Number.isFinite(s.money) ? Math.max(0, s.money) : START_MONEY;
     const l: Partial<Levels> = s.levels ?? {};
@@ -174,7 +178,7 @@ export class Game {
     const copy = (slots: (Stack | null)[]) => slots.map((st) => (st ? { ...st } : null));
     return {
       v: 2, seed: this.world.seed, money: this.money, levels: { ...this.levels }, slots: copy(this.slots),
-      fuel: this.fuel, hull: this.hull, x: this.col, y: this.row, world: toBase64(this.world.tiles),
+      fuel: this.fuel, hull: this.hull, x: this.col, y: this.row, dug: encodeDug(this.world),
       mode: this.mode, clock: this.clock, lastDeath: this.lastDeath, stats: structuredClone(this.stats), achieved: { ...this.achieved },
       led: this.led, boost: this.boostOwned, checkpoints: { ...this.checkpoints },
       crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: copy(c.slots) })),
