@@ -7,9 +7,10 @@ import { ACTIONS, actionFor, bind, keyLabel, keys, resetKeys, type Action } from
 import { itemIcon } from "./textures";
 import { ZOOM, setZoom, settings } from "./settings";
 import { LAYER_NAMES } from "./world";
+import { drawBanner } from "./banner";
 import { money } from "./util";
 
-export type PanelKind = "garage" | "market" | "fuel" | "inventory" | "rescue" | "menu" | "options" | "intro";
+export type PanelKind = "garage" | "market" | "fuel" | "inventory" | "rescue" | "menu" | "options";
 
 const $ = <T extends HTMLElement>(root: ParentNode, sel: string) => root.querySelector(sel) as T;
 
@@ -19,12 +20,16 @@ export class UI {
   private prompt: HTMLElement;
   private toasts: HTMLElement;
   private overlay: HTMLElement;
+  private title: HTMLElement;
+  private titleOpen = false;
+  /** Where Options was opened from, so Back returns there. */
+  private optionsFrom: "menu" | "title" = "menu";
   private panel: HTMLElement;
   private kind: PanelKind | null = null;
   private rescueWhy: "fuel" | "hull" = "fuel";
   private last = new Map<string, string>();
   private confirmNew = false;
-  /** Title screen mode: true when there is a saved game to continue. */
+  /** True when there is a saved game to continue. */
   private resume = false;
   /** The action waiting for a new key in the options panel. */
   private capture: Action | null = null;
@@ -43,12 +48,16 @@ export class UI {
       <div class="keys"></div>
       <div class="prompt" hidden></div>
       <div class="toasts"></div>
+      <div class="title" hidden></div>
       <div class="overlay" hidden><div class="panel" role="dialog" aria-modal="true"></div></div>`;
     this.hud = $(root, ".hud");
     this.hint = $(root, ".keys");
     this.prompt = $(root, ".prompt");
     this.toasts = $(root, ".toasts");
     this.overlay = $(root, ".overlay");
+    this.title = $(root, ".title");
+    this.title.addEventListener("click", (e) => this.onTitleClick(e));
+    addEventListener("resize", () => { if (this.titleOpen) this.renderTitle(); });
     this.panel = $(root, ".panel");
     this.panel.addEventListener("click", (e) => this.onClick(e));
     this.panel.addEventListener("pointerdown", (e) => this.startDrag(e));
@@ -60,12 +69,68 @@ export class UI {
     this.refreshHint();
   }
 
-  isOpen() { return this.kind !== null; }
+  isOpen() { return this.kind !== null || this.titleOpen; }
   private closable() { return this.kind !== "rescue"; }
+
+  // ---------------------------------------------------------------- title screen (full screen)
 
   showTitle(resume: boolean) {
     this.resume = resume;
-    this.open("intro");
+    this.confirmNew = false;
+    this.titleOpen = true;
+    this.title.hidden = false;
+    this.renderTitle();
+  }
+
+  private hideTitle() {
+    this.titleOpen = false;
+    this.title.hidden = true;
+    this.title.innerHTML = "";
+  }
+
+  private renderTitle() {
+    const w = Math.min(760, innerWidth - 40);
+    this.title.innerHTML = `<div class="t-wrap" style="width:${w}px">
+        <div class="t-dsc">[DSC]<span>_</span></div>
+        <div class="t-name">MINER</div>
+        <canvas class="t-banner" aria-label="A drill tank breaking into a diamond deep in the mine"></canvas>
+        <div class="t-buttons">
+          <button data-tact="new">${this.confirmNew ? "Sure? This wipes your save" : "New game"}</button>
+          <button class="primary" data-tact="continue" ${this.resume ? "" : "disabled"}>Continue</button>
+          <button data-tact="options">Options</button>
+        </div>
+      </div>`;
+    drawBanner(this.title.querySelector<HTMLCanvasElement>(".t-banner")!, w);
+  }
+
+  private onTitleClick(e: MouseEvent) {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
+    if (!btn || btn.disabled || this.kind) return;
+    switch (btn.dataset.tact) {
+      case "new":
+        if (this.resume && !this.confirmNew) {
+          this.confirmNew = true;
+          this.renderTitle();
+          return;
+        }
+        this.newGame();
+        this.hideTitle();
+        this.toast("New game started. Good luck down there!", "good");
+        return;
+      case "continue":
+        this.hideTitle();
+        return;
+      case "options":
+        this.optionsFrom = "title";
+        this.open("options");
+        return;
+    }
+  }
+
+  /** Back from Options: to the pause menu, or to the title screen it was opened from. */
+  private optionsBack() {
+    if (this.optionsFrom === "title") this.close();
+    else this.open("menu");
   }
 
   /** Global keys. Returns true when the key was used by the UI. */
@@ -79,11 +144,12 @@ export class UI {
     }
     if (k === "escape") {
       if (this.ctx) this.closeCtx();
-      else if (this.kind === "options") this.open("menu");
+      else if (this.kind === "options") this.optionsBack();
       else if (this.kind) { if (this.closable()) this.close(); }
-      else this.open("menu");
+      else if (!this.titleOpen) this.open("menu");
       return true;
     }
+    if (this.titleOpen && !this.kind) return true;
     if (repeat) return this.kind !== null;
     const a = actionFor(k);
     if (a === "inventory") {
@@ -177,9 +243,8 @@ export class UI {
       case "fuel": html = head("Fuel Station") + this.fuel(); break;
       case "inventory": html = head("Inventory") + this.inventory(); break;
       case "rescue": html = head(this.rescueWhy === "fuel" ? "Out of fuel!" : "Your tank was destroyed!", false) + this.rescue(); break;
-      case "menu": html = head("Paused") + this.menu(); break;
+      case "menu": html = head(`<span class="mark">[DSC]<i>_</i></span>Paused`) + this.menu(); break;
       case "options": html = head("Options") + this.options(); break;
-      case "intro": html = this.intro(); break;
     }
     this.panel.className = `panel is-${this.kind}`;
     this.panel.innerHTML = html;
@@ -307,23 +372,7 @@ export class UI {
         <tr><td>Drill</td><td class="dim">Drive into rock</td></tr>
       </tbody></table>
       <p class="hint">Click a key to change it, then press the new key. Esc cancels. Arrow keys also drive, unless you bind them to something else.</p>
-      <div class="foot"><button class="ghost" data-act="resetkeys">Reset to defaults</button><button class="primary" data-act="menu">Back</button></div>`;
-  }
-
-  private intro(): string {
-    return `<div class="intro"><div class="logo">[DSC]<span>_</span> MINER</div>
-      <p class="lead">Dig deep, find ore and gems, sell them at the surface and upgrade your drill tank.</p>
-      ${this.resume ? this.saveSummary() : ""}
-      <div class="stack">${this.resume
-        ? `<button class="primary" data-act="close">Continue</button>
-           <button class="ghost" data-act="new">${this.confirmNew ? "Sure? Your save is wiped" : "New game"}</button>`
-        : `<button class="primary" data-act="close">Start digging</button>`}</div></div>`;
-  }
-
-  private saveSummary(): string {
-    const g = this.game;
-    const tiers = UPGRADES.map((u) => `<span style="color:${TIER_COLORS[g.levels[u.key]]}">${u.name} ${TIER_NAMES[g.levels[u.key]]}</span>`).join(" · ");
-    return `<div class="save-card"><b>Saved game</b><span>${money(g.money)} · ${g.carried} items in cargo</span><span class="tiers">${tiers}</span></div>`;
+      <div class="foot"><button class="ghost" data-act="resetkeys">Reset to defaults</button><button class="primary" data-act="back">Back</button></div>`;
   }
 
   // ---------------------------------------------------------------- inventory: drag & right-click menu
@@ -428,8 +477,8 @@ export class UI {
     const id = btn.dataset.id as ItemId | undefined;
     switch (btn.dataset.act) {
       case "close": this.close(); return;
-      case "menu": this.open("menu"); return;
-      case "options": this.open("options"); return;
+      case "back": this.optionsBack(); return;
+      case "options": this.optionsFrom = "menu"; this.open("options"); return;
       case "save": this.save(); this.toast("Game saved", "good"); return;
       case "bind": this.capture = btn.dataset.a as Action; this.render(); return;
       case "resetkeys": resetKeys(); this.refreshHint(); this.render(); return;
@@ -456,11 +505,6 @@ export class UI {
       case "sellall": this.toast(`Sold everything for ${money(g.sell())}`, "good"); break;
       case "tow": g.tow(); this.close(); this.toast("Towed back to the garage. Your cargo is gone.", "warn"); this.save(); return;
       case "respawn": g.respawn(); this.close(); this.toast("New hull fitted. Back to work!", "warn"); this.save(); return;
-      case "new":
-        if (!this.confirmNew) { this.confirmNew = true; this.render(); return; }
-        this.newGame();
-        this.showTitle(false);
-        return;
     }
     this.save();
     this.render();

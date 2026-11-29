@@ -39,7 +39,7 @@ export const upgradePrice = (u: UpgradeDef, level: number) => Math.round((BASE_P
 /** Movement in tiles per second. The tank moves one tile at a time in four directions; there is no gravity. */
 export const PHYS = { speed: 4, climb: 2.6 };
 /** Fuel use in litres per second (only underground), and the price per litre. */
-export const FUEL = { drive: 0.1, climb: 0.16, dig: 0.14, price: 3 };
+export const FUEL = { drive: 0.09, climb: 0.144, dig: 0.126, price: 3 };
 /**
  * Hull: wear per second underground grows by `layerMult` for every layer you go down,
  * armor scales it down. At 0 the tank is destroyed and you respawn at the garage.
