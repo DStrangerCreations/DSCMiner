@@ -2,7 +2,7 @@
 // Rock gets soft shading, cobbles and crystals; ores are outlined nuggets in the rock;
 // gems are cut stones (brilliant, step cut, cushion, crystal cluster).
 import { ITEMS, type ItemId } from "./items";
-import { BASALT, BEDROCK, CONCRETE, DIRT, GRANITE, ORE0, ORES, STONE } from "./world";
+import { BASALT, BEDROCK, CLAY, CONCRETE, DIRT, GRANITE, ORE0, ORES, STONE } from "./world";
 import { rng } from "./util";
 
 const N = 16;
@@ -75,7 +75,7 @@ function smooth(R: () => number, cells = 4): number[] {
 }
 
 const MAT_BASE: Record<number, string> = {
-  [DIRT]: "#6b4a2f", [STONE]: "#6a6e77", [GRANITE]: "#7b625e", [BASALT]: "#30333c",
+  [DIRT]: "#6b4a2f", [CLAY]: "#8c4f36", [STONE]: "#6a6e77", [GRANITE]: "#7b625e", [BASALT]: "#30333c",
   [BEDROCK]: "#17181d", [CONCRETE]: "#8b8e95",
 };
 
@@ -128,6 +128,17 @@ function paintMaterial(mat: number, seed: number): Pix {
       p.set(x + 1, y + 1, hex("#3e2a1a"));
     }
     speck(p, R, "#86613f", 10);
+  } else if (mat === CLAY) {
+    // smooth clay in wavy bands, with a few pale lumps
+    for (let k = 0; k < 3; k++) {
+      const y0 = 2 + k * 5 + Math.floor(R() * 2);
+      for (let x = 0; x < N; x++) {
+        const y = (y0 + Math.round(Math.sin((x + k * 3) / 2.6) * 0.8) + N) % N;
+        p.set(x, y, tone(base, k % 2 ? 0.12 : -0.14));
+      }
+    }
+    speck(p, R, "#b9774f", 6, 2);
+    speck(p, R, "#5f3220", 6);
   } else if (mat === STONE) {
     cobbles(p, R, base, 6, 0.08);
     speck(p, R, "#555861", 6);
@@ -369,7 +380,7 @@ export function grassTex(v: number): HTMLCanvasElement {
 
 // ---------------------------------------------------------------- item icons
 
-const ROCK_MAT: Partial<Record<ItemId, number>> = { dirt: DIRT, stone: STONE, granite: GRANITE, basalt: BASALT };
+const ROCK_MAT: Partial<Record<ItemId, number>> = { dirt: DIRT, clay: CLAY, stone: STONE, granite: GRANITE, basalt: BASALT };
 
 /** A loose chunk of rock (transparent around it), lit from the top left. */
 function lump(p: Pix, mat: number, seed: number) {
@@ -386,6 +397,31 @@ function lump(p: Pix, mat: number, seed: number) {
     tone(hex(MAT_BASE[mat]), -0.6));
 }
 
+/** Tools from the market: a jerrycan, a repair kit and a glowing teleport orb. */
+function toolIcon(p: Pix, id: ItemId) {
+  if (id === "jerrycan") {
+    const red = hex("#c0392b");
+    shape(p, (x, y) => x >= 3 && x <= 12 && y >= 4 && y <= 14 && !(x === 3 && y === 4),
+      (x, y) => (x < 6 ? tone(red, 0.25) : x > 10 ? tone(red, -0.25) : (x - y + 20) % 5 === 0 ? tone(red, -0.18) : red), tone(red, -0.6));
+    shape(p, (x, y) => y >= 1 && y <= 3 && x >= 6 && x <= 11 && !(y === 2 && x >= 7 && x <= 10), () => hex("#7a2018"), null); // handle
+    shape(p, (x, y) => x >= 2 && x <= 4 && y >= 1 && y <= 4, () => hex("#c9ccd3"), hex("#5a5d66")); // spout
+  } else if (id === "repairkit") {
+    const green = hex("#3f9d4a");
+    shape(p, (x, y) => x >= 1 && x <= 14 && y >= 5 && y <= 14, (x, y) => tone(green, (7 - x + 9 - y) * 0.025), tone(green, -0.6));
+    shape(p, (x, y) => y >= 2 && y <= 4 && x >= 5 && x <= 10 && !(y >= 3 && x >= 6 && x <= 9), () => hex("#2d2f36"), null); // handle
+    shape(p, (x, y) => (x >= 7 && x <= 8 && y >= 7 && y <= 12) || (y >= 9 && y <= 10 && x >= 5 && x <= 10), () => hex("#ffffff"), null);
+  } else {
+    const violet = hex("#7c5cff");
+    shape(p, (x, y) => (x - 7.5) ** 2 + (y - 7.5) ** 2 <= 42, (x, y) => {
+      const a = Math.atan2(y - 7.5, x - 7.5), d = Math.hypot(x - 7.5, y - 7.5);
+      // a swirl of light and dark bands
+      return Math.sin(a * 2 + d * 0.9) > 0.3 ? tone(violet, 0.35) : tone(violet, -0.15 - d * 0.03);
+    }, tone(violet, -0.55));
+    for (const [x, y] of [[7, 7], [8, 7], [7, 8], [8, 8]] as const) p.set(x, y, [255, 255, 255]);
+    p.set(5, 4, tone(violet, 0.7));
+  }
+}
+
 const icons = new Map<ItemId, string>();
 
 /** Data URL of a 16×16 icon: rock and ore as a loose chunk, gems as a cut stone without rock. */
@@ -395,6 +431,7 @@ export function itemIcon(id: ItemId): string {
     const p = new Pix();
     const kind = ITEMS[id].kind;
     if (kind === "gem") drawGem(p, id, 8, id === "amethyst" ? 8 : 6, true);
+    else if (kind === "tool") toolIcon(p, id);
     else if (kind === "rock") lump(p, ROCK_MAT[id]!, 11);
     else {
       lump(p, STONE, 23);

@@ -23,7 +23,8 @@ export function rng(seed: number): () => number {
 
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export const money = (n: number) => "$" + Math.floor(n).toLocaleString("en-US");
+/** Money is in euros. */
+export const money = (n: number) => "€" + Math.floor(n).toLocaleString("en-US");
 
 export function toBase64(bytes: Uint8Array): string {
   let s = "";

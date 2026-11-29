@@ -1,16 +1,21 @@
-// The drill tank, drawn with canvas shapes: tracks, a hull with a drill on the front, and a turret.
-// Driving sideways shows it from the side; going up or down shows it from above.
-// Every upgrade changes its own part:
+// The drill tank, in a 1940s style, drawn with canvas shapes: tracks, a riveted hull with a drill on
+// the front, and a turret. On the surface it is seen from the side, underground from above.
+// Every upgrade changes its own part (shape and colour per material tier):
 //   drill → drill + turret    armor → hull, skirts and plates    tank → fuel drums    cargo → hopper on the back
-import { TIER_COLORS } from "./config";
+// A paint job from the paint shop overrides the colour of a part, but not its shape.
+import { TIER_COLORS, tierOf } from "./config";
+import type { Paintjob, PaintPart } from "./paint";
 import { shade } from "./util";
 
 export interface TankLook {
-  drill: number;
+  drill: number; // upgrade levels (0-18)
   armor: number;
   tank: number;
   cargo: number;
   angle: number; // 0 = facing right, π/2 = down, π = left, -π/2 = up
+  /** Seen from above (underground) instead of from the side. Left out: decided by the angle. */
+  top?: boolean;
+  paint?: Paintjob;
   spin: number; // drill rotation phase
   track: number; // distance driven, moves the track treads
   fill: number; // cargo fill 0-1
@@ -19,18 +24,26 @@ export interface TankLook {
 }
 
 const OUTLINE = "rgba(0,0,0,.45)";
-const STOCK = { hull: "#5f6b46", turret: "#6f7480", drum: "#7a8268" };
+const STOCK: Record<PaintPart, string> = {
+  hull: "#5f6b46", turret: "#6a7356", drill: "#8d929c", tracks: "#1b1d23", drums: "#7a8268", hopper: "#7a5634",
+};
+let paint: Paintjob = {};
+
+/** Colour of a part: its paint, or else the colour of its upgrade tier. */
+const colorOf = (part: PaintPart, tier: number) => paint[part] ?? (tier === 0 ? STOCK[part] : TIER_COLORS[tier]);
 
 /** Draws the tank centred on (cx, cy); `u` is one tile in pixels. The body fits in one tile. */
 export function drawTank(g: CanvasRenderingContext2D, cx: number, cy: number, u: number, L: TankLook) {
+  paint = L.paint ?? {};
+  const T = { drill: tierOf(L.drill), armor: tierOf(L.armor), tank: tierOf(L.tank), cargo: tierOf(L.cargo) };
   // the body is drawn a bit smaller than a tile, the drill a bit bigger, so the drill stands out
   const S = 0.86;
-  const fromAbove = Math.abs(Math.sin(L.angle)) > 0.7;
+  const fromAbove = L.top ?? Math.abs(Math.sin(L.angle)) > 0.7;
   g.save();
   // seen from the side, lower the smaller body so the tracks rest on the floor of the tile
   g.translate(cx, cy + (fromAbove ? 0 : (0.5 - 0.42 * S) * u));
   g.rotate(L.angle);
-  // facing left: mirror vertically after rotating, so the turret stays on top
+  // seen from the side facing left: mirror vertically after rotating, so the turret stays on top
   if (!fromAbove && Math.cos(L.angle) < -0.01) g.scale(1, -1);
   g.scale(u, u);
   g.lineJoin = "round";
@@ -38,23 +51,29 @@ export function drawTank(g: CanvasRenderingContext2D, cx: number, cy: number, u:
 
   g.save();
   g.scale(S, S);
-  if (fromAbove) topView(g, L);
+  if (fromAbove) topView(g, T, L);
   else {
-    drums(g, L.tank, L.fuel);
-    tracks(g, L.track, L.armor);
-    hull(g, L.armor);
-    hopper(g, L.cargo, L.fill, L.fillColors);
-    turret(g, L.drill);
+    drums(g, T.tank, L.fuel);
+    tracks(g, L.track, T.armor);
+    hull(g, T.armor);
+    hopper(g, T.cargo, L.fill, L.fillColors);
+    turret(g, T.drill);
   }
   g.restore();
-  if (fromAbove) drill(g, L.drill, L.spin, 0.37 * S, 0, 1.3);
-  else drill(g, L.drill, L.spin, 0.36 * S, 0.055 * S, 1.3);
+  drill(g, T.drill, L.spin, (fromAbove ? 0.37 : 0.36) * S, fromAbove ? 0 : 0.055 * S, 1.3);
   g.restore();
 }
 
-function drums(g: CanvasRenderingContext2D, lvl: number, fuel: number) {
-  const col = lvl === 0 ? STOCK.drum : TIER_COLORS[lvl];
-  const h = 0.2 + lvl * 0.025, w = 0.1 + lvl * 0.008, x = -0.5 - lvl * 0.004, yb = 0.12;
+const rivet = (g: CanvasRenderingContext2D, x: number, y: number, r: number, col: string) => {
+  g.fillStyle = col;
+  g.beginPath();
+  g.arc(x, y, r, 0, Math.PI * 2);
+  g.fill();
+};
+
+function drums(g: CanvasRenderingContext2D, tier: number, fuel: number) {
+  const col = colorOf("drums", tier);
+  const h = 0.2 + tier * 0.025, w = 0.1 + tier * 0.008, x = -0.5 - tier * 0.004, yb = 0.12;
   const drum = (dx: number, dy: number, c: string, hh: number) => {
     const gr = g.createLinearGradient(x + dx, 0, x + dx + w, 0);
     gr.addColorStop(0, shade(c, 0.3));
@@ -66,13 +85,18 @@ function drums(g: CanvasRenderingContext2D, lvl: number, fuel: number) {
     g.strokeStyle = OUTLINE;
     g.lineWidth = 0.016;
     g.stroke();
+    // rolled rims, like a real oil drum
+    g.fillStyle = shade(c, -0.4);
+    g.fillRect(x + dx, yb - hh + dy + hh * 0.33, w, 0.012);
+    g.fillRect(x + dx, yb - hh + dy + hh * 0.66, w, 0.012);
   };
-  if (lvl >= 4) drum(0.05, -0.02, shade(col, -0.25), h * 0.8); // reserve drum
+  if (tier >= 4) drum(0.05, -0.02, shade(col, -0.25), h * 0.8); // reserve drum
   drum(0, 0, col, h);
-  if (lvl >= 2) {
-    g.fillStyle = shade(col, -0.5);
-    g.fillRect(x, yb - h * 0.3, w, 0.02);
-    g.fillRect(x, yb - h * 0.72, w, 0.02);
+  if (tier >= 2) {
+    // leather straps holding it to the hull
+    g.fillStyle = "#3a2a1c";
+    g.fillRect(x - 0.005, yb - h * 0.2, w + 0.01, 0.022);
+    g.fillRect(x - 0.005, yb - h * 0.8, w + 0.01, 0.022);
   }
   g.fillStyle = "#2a2c33";
   g.fillRect(x + w * 0.25, yb - h - 0.025, w * 0.5, 0.03);
@@ -85,14 +109,17 @@ function drums(g: CanvasRenderingContext2D, lvl: number, fuel: number) {
 }
 
 /** The drill, mounted at (x0, y0) and pointing forward (+x). */
-function drill(g: CanvasRenderingContext2D, lvl: number, spin: number, x0: number, y0: number, k = 1) {
-  const col = lvl === 0 ? "#8d929c" : TIER_COLORS[lvl];
-  const len = (0.24 + lvl * 0.03) * k, rr = (0.085 + lvl * 0.009) * k;
+function drill(g: CanvasRenderingContext2D, tier: number, spin: number, x0: number, y0: number, k = 1) {
+  const col = colorOf("drill", tier);
+  const len = (0.24 + tier * 0.03) * k, rr = (0.085 + tier * 0.009) * k;
   g.save();
   g.translate(x0, y0);
+  // bolted mounting flange
   g.fillStyle = shade(col, -0.45);
   g.fillRect(-0.02, -rr - 0.02, 0.07, 2 * rr + 0.04);
-  if (lvl >= 6) {
+  rivet(g, 0.015, -rr - 0.002, 0.009, shade(col, 0.3));
+  rivet(g, 0.015, rr + 0.002, 0.009, shade(col, 0.3));
+  if (tier >= 6) {
     g.fillStyle = shade(col, 0.5);
     for (const s of [-1, 1]) {
       g.beginPath();
@@ -119,16 +146,16 @@ function drill(g: CanvasRenderingContext2D, lvl: number, spin: number, x0: numbe
   // spiral grooves that slide along while the drill spins
   g.strokeStyle = shade(col, -0.55);
   g.lineWidth = 0.016;
-  const n = 4 + Math.floor(lvl / 2);
-  for (let k = 0; k < n; k++) {
-    const f = (k + (spin % 1)) / n;
+  const n = 4 + Math.floor(tier / 2);
+  for (let i = 0; i < n; i++) {
+    const f = (i + (spin % 1)) / n;
     const x = 0.05 + f * len * 0.92, h = rr * (1 - f);
     g.beginPath();
     g.moveTo(x - 0.025, -h);
     g.lineTo(x + 0.025, h * 0.9);
     g.stroke();
   }
-  if (lvl >= 5) {
+  if (tier >= 5) {
     g.fillStyle = "#e8fbff";
     g.beginPath();
     g.moveTo(0.05 + len * 0.8, -rr * 0.2);
@@ -139,34 +166,48 @@ function drill(g: CanvasRenderingContext2D, lvl: number, spin: number, x0: numbe
   g.restore();
 }
 
-function tracks(g: CanvasRenderingContext2D, dist: number, lvl: number) {
+function tracks(g: CanvasRenderingContext2D, dist: number, tier: number) {
   const x0 = -0.44, x1 = 0.42, y0 = 0.15, y1 = 0.42, r = (y1 - y0) / 2;
-  g.fillStyle = "#1b1d23";
+  const tc = colorOf("tracks", 0);
+  g.fillStyle = tc;
   g.beginPath();
   g.roundRect(x0, y0, x1 - x0, y1 - y0, r);
   g.fill();
-  // tread lugs move along the top and bottom while driving
-  g.fillStyle = "#33363f";
-  const step = 0.08, off = ((dist * 0.5) % step + step) % step;
-  for (let x = x0 + r * 0.6 + off; x < x1 - r * 0.6; x += step) {
-    g.fillRect(x, y0, 0.035, 0.028);
-    g.fillRect(x1 + x0 - x - 0.035, y1 - 0.028, 0.035, 0.028);
+  // track links move along the top and bottom while driving
+  g.fillStyle = shade(tc, 0.15);
+  const step = 0.06, off = ((dist * 0.5) % step + step) % step;
+  for (let x = x0 + r * 0.5 + off; x < x1 - r * 0.5; x += step) {
+    g.fillRect(x, y0, 0.04, 0.026);
+    g.fillRect(x1 + x0 - x - 0.04, y1 - 0.026, 0.04, 0.026);
   }
-  const hub = lvl === 0 ? "#8a8f99" : shade(TIER_COLORS[lvl], 0.2);
-  for (const x of [-0.31, -0.13, 0.05, 0.23]) {
-    g.fillStyle = "#3a3e48";
+  // road wheels with a rim and a hub cap, plus a small idler at the back
+  const hub = tier === 0 ? "#8a8f99" : shade(TIER_COLORS[tier], 0.2);
+  for (const x of [-0.29, -0.1, 0.09, 0.27]) {
+    g.fillStyle = "#2a2d35";
     g.beginPath();
-    g.arc(x, 0.285, 0.075, 0, Math.PI * 2);
+    g.arc(x, 0.285, 0.078, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#454a55";
+    g.beginPath();
+    g.arc(x, 0.285, 0.058, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = hub;
     g.beginPath();
-    g.arc(x, 0.285, 0.028, 0, Math.PI * 2);
+    g.arc(x, 0.285, 0.024, 0, Math.PI * 2);
     g.fill();
+    for (let k = 0; k < 4; k++) {
+      const a = dist * 3 + (k * Math.PI) / 2;
+      rivet(g, x + Math.cos(a) * 0.04, 0.285 + Math.sin(a) * 0.04, 0.007, "#20232a");
+    }
   }
+  g.fillStyle = "#2a2d35";
+  g.beginPath();
+  g.arc(-0.4, 0.24, 0.04, 0, Math.PI * 2);
+  g.fill();
 }
 
-function hull(g: CanvasRenderingContext2D, lvl: number) {
-  const col = lvl === 0 ? STOCK.hull : TIER_COLORS[lvl];
+function hull(g: CanvasRenderingContext2D, tier: number) {
+  const col = colorOf("hull", tier);
   const body = shade(col, -0.12);
   g.fillStyle = body;
   g.beginPath();
@@ -181,22 +222,27 @@ function hull(g: CanvasRenderingContext2D, lvl: number) {
   g.stroke();
   g.fillStyle = shade(col, 0.3);
   g.fillRect(-0.42, -0.05, 0.75, 0.022);
-  if (lvl === 0) {
+  // welded plate seams and a row of rivets
+  g.fillStyle = shade(col, -0.35);
+  g.fillRect(-0.15, -0.03, 0.012, 0.2);
+  g.fillRect(0.12, -0.03, 0.012, 0.2);
+  const n = 6 + tier;
+  for (let i = 0; i < n; i++) rivet(g, -0.39 + (i * 0.7) / (n - 1), 0.0, 0.011, shade(col, 0.5));
+  // a tool box and a tow hook on the back
+  g.fillStyle = shade(col, -0.3);
+  g.fillRect(-0.4, 0.03, 0.12, 0.07);
+  g.fillStyle = shade(col, 0.2);
+  g.fillRect(-0.4, 0.03, 0.12, 0.012);
+  g.fillStyle = "#2a2d35";
+  g.fillRect(-0.47, 0.1, 0.04, 0.03);
+  if (tier === 0) {
     g.fillStyle = "rgba(150,70,25,.5)";
-    g.fillRect(-0.3, 0.04, 0.05, 0.04);
-    g.fillRect(0.12, 0.07, 0.06, 0.03);
+    g.fillRect(-0.24, 0.06, 0.05, 0.04);
+    g.fillRect(0.18, 0.08, 0.06, 0.03);
     return;
   }
-  // rivets along the hull
-  g.fillStyle = shade(col, 0.55);
-  const n = 3 + lvl;
-  for (let i = 0; i < n; i++) {
-    g.beginPath();
-    g.arc(-0.37 + (i * 0.66) / (n - 1), 0.02, 0.012, 0, Math.PI * 2);
-    g.fill();
-  }
-  if (lvl >= 2) {
-    // side skirt over the top of the tracks
+  if (tier >= 2) {
+    // bolted side skirt over the top of the tracks
     g.fillStyle = shade(col, -0.25);
     g.beginPath();
     g.roundRect(-0.43, 0.13, 0.83, 0.1, 0.02);
@@ -204,8 +250,9 @@ function hull(g: CanvasRenderingContext2D, lvl: number) {
     g.strokeStyle = OUTLINE;
     g.lineWidth = 0.014;
     g.stroke();
+    for (let i = 0; i < 7; i++) rivet(g, -0.4 + i * 0.13, 0.215, 0.008, shade(col, 0.35));
   }
-  if (lvl >= 3) {
+  if (tier >= 3) {
     // thick plate on the sloped front
     g.fillStyle = shade(col, 0.15);
     g.beginPath();
@@ -216,23 +263,25 @@ function hull(g: CanvasRenderingContext2D, lvl: number) {
     g.closePath();
     g.fill();
   }
-  if (lvl >= 4) {
-    // reactive armor blocks on the skirt
-    g.fillStyle = shade(col, 0.15);
+  if (tier >= 4) {
+    // spare track links bolted on as extra armour
     for (let i = 0; i < 6; i++) {
-      g.fillRect(-0.4 + i * 0.13, 0.145, 0.1, 0.065);
+      g.fillStyle = "#2a2d35";
+      g.fillRect(-0.4 + i * 0.13, 0.145, 0.1, 0.06);
+      g.fillStyle = "#454a55";
+      g.fillRect(-0.39 + i * 0.13, 0.155, 0.08, 0.015);
     }
   }
-  if (lvl >= 5) {
-    // spaced armor bars along the hull
+  if (tier >= 5) {
+    // spaced armour bars along the hull
     g.strokeStyle = shade(col, 0.35);
     g.lineWidth = 0.02;
     g.beginPath();
-    g.moveTo(-0.4, 0.085);
+    g.moveTo(-0.26, 0.085);
     g.lineTo(0.36, 0.085);
     g.stroke();
   }
-  if (lvl >= 6) {
+  if (tier >= 6) {
     g.strokeStyle = "#8fd0ff";
     g.lineWidth = 0.014;
     g.beginPath();
@@ -242,9 +291,9 @@ function hull(g: CanvasRenderingContext2D, lvl: number) {
   }
 }
 
-function hopper(g: CanvasRenderingContext2D, lvl: number, fill: number, colors: string[]) {
-  const h = 0.09 + lvl * 0.02, x0 = -0.41, x1 = -0.1 + lvl * 0.008, yb = -0.05, top = yb - h;
-  const col = lvl === 0 ? "#7a5634" : shade(TIER_COLORS[lvl], -0.2);
+function hopper(g: CanvasRenderingContext2D, tier: number, fill: number, colors: string[]) {
+  const h = 0.09 + tier * 0.02, x0 = -0.41, x1 = -0.1 + tier * 0.008, yb = -0.05, top = yb - h;
+  const col = paint.hopper ?? (tier === 0 ? STOCK.hopper : shade(TIER_COLORS[tier], -0.2));
   if (fill > 0) {
     // ore pile peeking over the rim
     const peak = 0.02 + fill * 0.09;
@@ -270,15 +319,17 @@ function hopper(g: CanvasRenderingContext2D, lvl: number, fill: number, colors: 
   g.strokeStyle = OUTLINE;
   g.lineWidth = 0.014;
   g.stroke();
-  g.fillStyle = lvl === 0 ? "#5e4026" : shade(TIER_COLORS[lvl], -0.45);
-  const ribs = 1 + Math.floor(lvl / 2);
+  g.fillStyle = shade(col, -0.35);
+  const ribs = 1 + Math.floor(tier / 2);
   for (let i = 1; i <= ribs; i++) g.fillRect(x0 + (i * (x1 - x0)) / (ribs + 1) - 0.008, top, 0.016, h);
-  g.fillStyle = lvl === 0 ? "#4a3320" : shade(TIER_COLORS[lvl], 0.25);
+  g.fillStyle = shade(col, 0.25);
   g.fillRect(x0 - 0.01, top - 0.02, x1 - x0 + 0.02, 0.03);
+  rivet(g, x0 + 0.02, top + 0.02, 0.008, shade(col, 0.4));
+  rivet(g, x1 - 0.02, top + 0.02, 0.008, shade(col, 0.4));
 }
 
-function turret(g: CanvasRenderingContext2D, lvl: number) {
-  const col = lvl === 0 ? STOCK.turret : TIER_COLORS[lvl];
+function turret(g: CanvasRenderingContext2D, tier: number) {
+  const col = colorOf("turret", tier);
   const gr = g.createLinearGradient(0, -0.3, 0, -0.04);
   gr.addColorStop(0, shade(col, 0.3));
   gr.addColorStop(1, shade(col, -0.3));
@@ -289,49 +340,85 @@ function turret(g: CanvasRenderingContext2D, lvl: number) {
   g.strokeStyle = OUTLINE;
   g.lineWidth = 0.016;
   g.stroke();
-  // hatch, and a periscope on the better turrets
+  // cast seam, rivets, and the commander's hatch with a handle
+  g.fillStyle = shade(col, -0.25);
+  g.fillRect(-0.06, -0.12, 0.27, 0.012);
+  for (let i = 0; i < 4; i++) rivet(g, -0.04 + i * 0.07, -0.08, 0.009, shade(col, 0.4));
   g.fillStyle = shade(col, -0.35);
   g.beginPath();
-  g.ellipse(0.02, -0.29, 0.06, 0.018, 0, 0, Math.PI * 2);
+  g.ellipse(0.02, -0.29, 0.065, 0.02, 0, 0, Math.PI * 2);
   g.fill();
-  if (lvl >= 2) {
-    g.fillStyle = shade(col, 0.45);
-    g.fillRect(0.12, -0.27, 0.06, 0.02);
+  g.strokeStyle = shade(col, 0.4);
+  g.lineWidth = 0.01;
+  g.beginPath();
+  g.arc(0.02, -0.31, 0.02, Math.PI, 0);
+  g.stroke();
+  if (tier >= 2) {
+    // vision slit
+    g.fillStyle = "#15171c";
+    g.fillRect(0.12, -0.24, 0.07, 0.018);
   }
-  if (lvl >= 4) {
+  if (tier >= 4) {
+    // periscope
     g.fillStyle = "#2a2d35";
     g.fillRect(0.07, -0.34, 0.025, 0.06);
     g.fillStyle = "#8fd0ff";
     g.fillRect(0.07, -0.35, 0.04, 0.018);
   }
-  // headlamp on the turret front
+  // round headlamp with a guard
   g.fillStyle = "rgba(255,230,150,.25)";
   g.beginPath();
-  g.arc(0.21, -0.25, 0.05, 0, Math.PI * 2);
+  g.arc(0.215, -0.2, 0.055, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#2a2d35";
+  g.beginPath();
+  g.arc(0.215, -0.2, 0.028, 0, Math.PI * 2);
   g.fill();
   g.fillStyle = "#ffe9a8";
-  g.fillRect(0.19, -0.27, 0.035, 0.035);
+  g.beginPath();
+  g.arc(0.218, -0.2, 0.019, 0, Math.PI * 2);
+  g.fill();
 }
 
-/** Seen from above (front = +x): tracks on both sides, deck, drums, hopper, turret and the drill. */
-function topView(g: CanvasRenderingContext2D, L: TankLook) {
-  const ac = L.armor === 0 ? STOCK.hull : TIER_COLORS[L.armor];
-  const step = 0.07, off = ((L.track * 0.5) % step + step) % step;
+/** Seen from above (front = +x): tracks on both sides, deck, drums, hopper and turret (the drill is drawn after). */
+function topView(g: CanvasRenderingContext2D, T: { drill: number; armor: number; tank: number; cargo: number }, L: TankLook) {
+  const ac = colorOf("hull", T.armor);
+  const tc = colorOf("tracks", 0);
+  const step = 0.06, off = ((L.track * 0.5) % step + step) % step;
   for (const s of [-1, 1]) {
     const y = s > 0 ? 0.27 : -0.43;
-    g.fillStyle = "#1b1d23";
+    g.fillStyle = tc;
     g.beginPath();
     g.roundRect(-0.45, y, 0.88, 0.16, 0.04);
     g.fill();
-    g.fillStyle = "#33363f";
-    for (let x = -0.44 + off; x < 0.41; x += step) g.fillRect(x, y + 0.015, 0.03, 0.13);
-    if (L.armor >= 2) {
-      // side skirts over the outer half of the tracks
-      g.fillStyle = shade(ac, -0.25);
-      g.fillRect(-0.44, s > 0 ? 0.36 : -0.43, 0.86, 0.07);
-      if (L.armor >= 4) {
-        g.fillStyle = shade(ac, 0.15);
-        for (let i = 0; i < 6; i++) g.fillRect(-0.42 + i * 0.14, s > 0 ? 0.37 : -0.42, 0.11, 0.05);
+    // individual track links with a grouser bar on each
+    for (let x = -0.445 + off; x < 0.42; x += step) {
+      g.fillStyle = shade(tc, 0.18);
+      g.fillRect(x, y + 0.012, 0.045, 0.136);
+      g.fillStyle = shade(tc, -0.3);
+      g.fillRect(x + 0.018, y + 0.012, 0.01, 0.136);
+    }
+    if (T.armor >= 1) {
+      // mudguards over the front and back of each track
+      g.fillStyle = shade(ac, -0.2);
+      g.fillRect(0.3, y - 0.005, 0.13, 0.17);
+      g.fillRect(-0.45, y - 0.005, 0.1, 0.17);
+    }
+    if (T.armor >= 2) {
+      // bolted skirt plates over the outer half of the tracks
+      const sy = s > 0 ? 0.355 : -0.435;
+      for (let i = 0; i < 4; i++) {
+        g.fillStyle = shade(ac, -0.25 + (i % 2) * 0.06);
+        g.fillRect(-0.44 + i * 0.215, sy, 0.205, 0.08);
+        g.fillStyle = shade(ac, 0.3);
+        g.fillRect(-0.44 + i * 0.215, s > 0 ? sy : sy + 0.07, 0.205, 0.01);
+        rivet(g, -0.42 + i * 0.215, sy + 0.04, 0.009, shade(ac, 0.45));
+        rivet(g, -0.25 + i * 0.215, sy + 0.04, 0.009, shade(ac, 0.45));
+      }
+      if (T.armor >= 4) {
+        // spare track links on the skirts
+        g.fillStyle = "#2a2d35";
+        for (let i = 0; i < 3; i++) g.fillRect(-0.3 + i * 0.2, sy + 0.015, 0.1, 0.05);
       }
     }
   }
@@ -349,7 +436,17 @@ function topView(g: CanvasRenderingContext2D, L: TankLook) {
   g.strokeStyle = OUTLINE;
   g.lineWidth = 0.016;
   g.stroke();
-  if (L.armor >= 3) {
+  // plate seams and rivets along both edges
+  g.fillStyle = shade(ac, -0.32);
+  g.fillRect(0.26, -0.27, 0.01, 0.54);
+  g.fillRect(-0.27, -0.27, 0.01, 0.54);
+  const nr = 7 + T.armor;
+  for (let i = 0; i < nr; i++) {
+    const x = -0.41 + (i * 0.68) / (nr - 1);
+    rivet(g, x, -0.255, 0.01, shade(ac, 0.5));
+    rivet(g, x, 0.255, 0.01, shade(ac, 0.5));
+  }
+  if (T.armor >= 3) {
     g.fillStyle = shade(ac, 0.15);
     g.beginPath();
     g.moveTo(0.3, -0.28);
@@ -361,31 +458,25 @@ function topView(g: CanvasRenderingContext2D, L: TankLook) {
     g.closePath();
     g.fill();
   }
-  if (L.armor >= 1) {
-    g.fillStyle = shade(ac, 0.55);
-    for (let i = 0; i < 3 + L.armor; i++) {
-      const x = -0.4 + (i * 0.66) / (2 + L.armor);
-      for (const y of [-0.25, 0.25]) {
-        g.beginPath();
-        g.arc(x, y, 0.011, 0, Math.PI * 2);
-        g.fill();
-      }
-    }
-  }
-  if (L.armor >= 6) {
+  if (T.armor >= 6) {
     g.strokeStyle = "#8fd0ff";
     g.lineWidth = 0.012;
     g.strokeRect(-0.42, -0.27, 0.7, 0.54);
   }
-  // engine grille at the back
-  g.fillStyle = shade(ac, -0.45);
-  for (let k = 0; k < 4; k++) g.fillRect(-0.41 + k * 0.035, -0.11, 0.02, 0.22);
+  // engine deck at the back: a louvred grille between two exhaust pipes
+  g.fillStyle = shade(ac, -0.5);
+  g.fillRect(-0.42, -0.12, 0.13, 0.24);
+  g.fillStyle = shade(ac, -0.15);
+  for (let k = 0; k < 5; k++) g.fillRect(-0.415, -0.11 + k * 0.047, 0.12, 0.018);
+  g.fillStyle = "#2a2d35";
+  rivet(g, -0.44, -0.15, 0.022, "#2a2d35");
+  rivet(g, -0.44, 0.15, 0.022, "#2a2d35");
 
-  // fuel drums lying along both sides at the back
-  const dc = L.tank === 0 ? STOCK.drum : TIER_COLORS[L.tank];
-  const len = 0.15 + L.tank * 0.02;
+  // fuel drums lying along both sides at the back, strapped down
+  const dc = colorOf("drums", T.tank);
+  const len = 0.15 + T.tank * 0.02;
   for (const s of [-1, 1]) {
-    const yc = s * 0.205;
+    const yc = s * 0.2;
     const drumAt = (x: number, l: number) => {
       const gr = g.createLinearGradient(0, yc - 0.04, 0, yc + 0.04);
       gr.addColorStop(0, shade(dc, 0.35));
@@ -397,21 +488,21 @@ function topView(g: CanvasRenderingContext2D, L: TankLook) {
       g.strokeStyle = OUTLINE;
       g.lineWidth = 0.012;
       g.stroke();
-      if (L.tank >= 2) {
-        g.fillStyle = shade(dc, -0.5);
-        g.fillRect(x + l * 0.33, yc - 0.04, 0.014, 0.08);
-        g.fillRect(x + l * 0.66, yc - 0.04, 0.014, 0.08);
-      }
+      g.fillStyle = "#3a2a1c";
+      g.fillRect(x + l * 0.3, yc - 0.045, 0.016, 0.09);
+      g.fillRect(x + l * 0.7, yc - 0.045, 0.016, 0.09);
+      rivet(g, x + l - 0.02, yc, 0.012, shade(dc, -0.5)); // filler cap
     };
-    drumAt(-0.42, len);
-    if (L.tank >= 4) drumAt(-0.42 + len + 0.015, len * 0.6);
+    drumAt(-0.28, len);
+    if (T.tank >= 4) drumAt(-0.28 + len + 0.015, len * 0.55);
   }
 
   // cargo hopper behind the turret, with ore inside
-  const hw = 0.13 + L.cargo * 0.012, hx = -0.1 - hw, hh = 0.11 + L.cargo * 0.008;
-  g.fillStyle = L.cargo === 0 ? "#4a3320" : shade(TIER_COLORS[L.cargo], 0.25);
+  const hw = 0.11 + T.cargo * 0.01, hx = -0.1 - hw, hh = 0.1 + T.cargo * 0.008;
+  const hc = paint.hopper ?? (T.cargo === 0 ? STOCK.hopper : shade(TIER_COLORS[T.cargo], -0.2));
+  g.fillStyle = shade(hc, 0.25);
   g.fillRect(hx - 0.015, -hh - 0.015, hw + 0.03, 2 * hh + 0.03);
-  g.fillStyle = L.cargo === 0 ? "#7a5634" : shade(TIER_COLORS[L.cargo], -0.2);
+  g.fillStyle = hc;
   g.fillRect(hx, -hh, hw, 2 * hh);
   g.fillStyle = "#2a2018";
   g.fillRect(hx + 0.02, -hh + 0.02, hw - 0.04, 2 * hh - 0.04);
@@ -421,11 +512,11 @@ function topView(g: CanvasRenderingContext2D, L: TankLook) {
     g.fillRect(hx + 0.03 + ((i * 0.37) % 1) * (hw - 0.09), -hh + 0.03 + ((i * 0.61) % 1) * (2 * hh - 0.09), 0.04, 0.04);
   }
 
-  // turret: a rounded hexagon with two hatches
-  const tc = L.drill === 0 ? STOCK.turret : TIER_COLORS[L.drill];
+  // turret: a cast, rounded shape with the commander's and loader's hatches
+  const tcol = colorOf("turret", T.drill);
   const tg = g.createRadialGradient(0.04, -0.05, 0.02, 0.07, 0, 0.2);
-  tg.addColorStop(0, shade(tc, 0.35));
-  tg.addColorStop(1, shade(tc, -0.25));
+  tg.addColorStop(0, shade(tcol, 0.35));
+  tg.addColorStop(1, shade(tcol, -0.25));
   g.fillStyle = tg;
   g.beginPath();
   g.moveTo(-0.08, -0.13);
@@ -440,18 +531,25 @@ function topView(g: CanvasRenderingContext2D, L: TankLook) {
   g.strokeStyle = OUTLINE;
   g.lineWidth = 0.016;
   g.stroke();
-  g.fillStyle = shade(tc, -0.3);
-  for (const [x, y, r] of [[0.0, -0.055, 0.045], [0.05, 0.06, 0.038]]) {
+  for (const [x, y, r] of [[0.0, -0.055, 0.048], [0.06, 0.06, 0.04]]) {
+    g.fillStyle = shade(tcol, -0.3);
     g.beginPath();
     g.arc(x, y, r, 0, Math.PI * 2);
     g.fill();
+    g.strokeStyle = shade(tcol, 0.4);
+    g.lineWidth = 0.008;
+    g.beginPath();
+    g.arc(x, y, r * 0.65, 0, Math.PI * 2);
+    g.stroke();
+    rivet(g, x + r * 0.5, y, 0.008, shade(tcol, 0.5)); // handle
   }
-  if (L.drill >= 4) {
+  if (T.drill >= 4) {
     g.fillStyle = "#8fd0ff";
-    g.fillRect(0.16, -0.03, 0.03, 0.06);
+    g.fillRect(0.17, -0.03, 0.03, 0.06);
   }
-  // headlamps on the front corners
-  g.fillStyle = "#ffe9a8";
-  g.fillRect(0.36, -0.2, 0.035, 0.04);
-  g.fillRect(0.36, 0.16, 0.035, 0.04);
+  // headlamps with guards on the front corners
+  for (const y of [-0.2, 0.2]) {
+    rivet(g, 0.37, y, 0.03, "#2a2d35");
+    rivet(g, 0.375, y, 0.02, "#ffe9a8");
+  }
 }

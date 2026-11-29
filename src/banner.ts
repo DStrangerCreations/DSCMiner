@@ -2,13 +2,13 @@
 // at the end of its tunnel, breaking into a diamond.
 import { drawTank } from "./tank";
 import { crackTex, grassTex, materialTex, oreTex, wallTex } from "./textures";
-import { BASALT, DIRT, GRANITE, STONE, oreTile } from "./world";
+import { BASALT, CLAY, DIRT, GRANITE, STONE, oreTile } from "./world";
 import { rng } from "./util";
 import type { ItemId } from "./items";
 
 const T = 32; // one tile in the banner (2× the 16 px textures, so it stays crisp)
-const SKY = 56;
-const ROWS = 5;
+const SKY = 64;
+const ROWS = 7;
 export const BANNER_H = SKY + ROWS * T;
 
 export function drawBanner(c: HTMLCanvasElement, w: number) {
@@ -44,8 +44,8 @@ export function drawBanner(c: HTMLCanvasElement, w: number) {
 
   // the mine: a shaft from the surface, then a tunnel to the right
   const cols = Math.ceil(w / T);
-  const shaft = Math.max(2, Math.round(cols * 0.28)), tunnelRow = 3, end = Math.round(cols * 0.6);
-  const mat = (r: number) => (r < 1 ? DIRT : r < 3 ? STONE : r < 4 ? GRANITE : BASALT);
+  const shaft = Math.max(2, Math.round(cols * 0.28)), tunnelRow = 4, end = Math.round(cols * 0.6);
+  const mat = (r: number) => (r < 1 ? DIRT : r < 2 ? CLAY : r < 4 ? STONE : r < 6 ? GRANITE : BASALT);
   const isAir = (c2: number, r: number) => (c2 === shaft && r <= tunnelRow) || (r === tunnelRow && c2 > shaft && c2 <= end);
   const R = rng(7);
   const gems: ItemId[] = ["coal", "copper", "iron", "silver", "gold", "cobalt", "emerald", "amethyst", "sapphire", "ruby"];
@@ -90,7 +90,7 @@ export function drawBanner(c: HTMLCanvasElement, w: number) {
     g.fillRect(tx + T * 0.6 + D() * T * 0.6, ty - T * 0.6 + D() * T * 1.1, s, s);
   }
   drawTank(g, tx, ty, T * 1.35, {
-    drill: 6, armor: 3, tank: 2, cargo: 4, angle: 0, spin: 0.35, track: 0.3,
+    drill: 18, armor: 9, tank: 6, cargo: 12, angle: 0, spin: 0.35, track: 0.3,
     fill: 0.8, fillColors: ["#ffcf3a", "#2fd47e", "#ff2d55", "#c4f6ff", "#d9773a"], fuel: 0.8,
   });
   g.restore();

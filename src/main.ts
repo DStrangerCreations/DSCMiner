@@ -1,21 +1,37 @@
 // Entry point: wires input, the fixed-step game loop, rendering, UI and saving together.
 import "./style.css";
+import { AUTOSAVE } from "./config";
 import { Game, type Dir } from "./game";
-import { Renderer } from "./render";
-import { UI } from "./ui";
-import { loadSave, writeSave } from "./save";
+import { recordHighscores } from "./highscores";
 import { actionFor } from "./keys";
+import { Renderer } from "./render";
+import { loadSave, writeSave } from "./save";
+import { applyUiScale } from "./settings";
+import { UI, type SaveReason } from "./ui";
 
+applyUiScale();
 const saved = loadSave();
 const game = new Game(saved);
 const renderer = new Renderer(document.getElementById("game") as HTMLCanvasElement);
-const save = () => writeSave(game);
-const ui = new UI(game, document.getElementById("ui")!, save, () => {
-  game.reset();
-  save();
+
+/** Saves on this device; manual saves and purchases are also the moments a cloud save would go out. */
+function save(_why: SaveReason = "local") {
+  writeSave(game);
+  recordHighscores(game);
+}
+
+const ui = new UI(game, document.getElementById("ui")!, {
+  save,
+  newGame: (mode) => {
+    game.reset(mode);
+    save("manual");
+  },
+  toTitle: () => ui.showTitle(true),
 });
 game.onToast = (msg, tone) => ui.toast(msg, tone);
 game.onStranded = (why) => ui.open("rescue", why);
+game.onLayer = (layer) => ui.announce(layer);
+game.onAchievement = (a, tier) => ui.achievement(a, tier);
 
 /** The driving direction a key is bound to (see keys.ts; players can rebind them in Options). */
 const dirFor = (key: string): Dir | null => {
@@ -31,6 +47,11 @@ addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey) return;
   if (ui.handleKey(k, e.repeat)) {
     held = [];
+    e.preventDefault();
+    return;
+  }
+  if (actionFor(k) === "boost") {
+    if (!e.repeat && game.tryBoost()) ui.toast("Turbo boost!", "good");
     e.preventDefault();
     return;
   }
@@ -62,19 +83,20 @@ function frame(now: number) {
       game.update(STEP, input);
       acc -= STEP;
     }
+    sinceSave += dt;
+    if (sinceSave > AUTOSAVE) {
+      sinceSave = 0;
+      save("manual"); // the 5-minute autosave also goes to the cloud
+    }
   } else acc = 0;
   renderer.draw(game, dt);
   ui.update();
-  sinceSave += dt;
-  if (sinceSave > 10) {
-    sinceSave = 0;
-    save();
-  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
-addEventListener("visibilitychange", () => { if (document.hidden) save(); });
-addEventListener("pagehide", save);
+// leaving the page: keep progress on this device
+addEventListener("visibilitychange", () => { if (document.hidden) save("local"); });
+addEventListener("pagehide", () => save("local"));
 ui.showTitle(saved !== null);
 if (import.meta.env.DEV) (window as unknown as { miner: Game }).miner = game;

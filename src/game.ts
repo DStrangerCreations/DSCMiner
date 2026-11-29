@@ -1,15 +1,21 @@
-// Game state and rules: driving, digging, fuel, wear, cargo and the shops.
+// Game state and rules: driving, digging, fuel, wear, cargo, the shops, time of day and achievements.
 // The tank moves one tile at a time in four directions and turns to face where it goes.
 import {
-  ARMOR_WEAR, CARGO_SLOTS, DRILL_POWER, FUEL, HULL, MAX_LEVEL, PHYS, START_MONEY, TANK_LITERS, UPGRADES,
-  upgradePrice, type Levels, type UpgradeKey,
+  BOOST, CRACK_HEAL, DAY, FUEL, HULL, JERRYCAN_FUEL, LED, MAX_LEVEL, PHYS, REPAIR_KIT_HULL, START_MONEY, STEPS, TOOL_PRICE,
+  UPGRADES, armorWear, cargoSlots, drillPower, tankLiters, upgradePrice, type Levels, type UpgradeKey,
 } from "./config";
+import { ACHIEVEMENTS, newStats, tiersReached, type AchievementDef, type Stats } from "./achievements";
 import { ITEMS, ITEM_ORDER, type ItemId } from "./items";
-import { AIR, BUILDINGS, H, SPAWN_COL, SURF, W, World, diggable, hardnessOf, itemOf, layerOf, materialAt, type Building } from "./world";
+import {
+  AIR, BUILDINGS, H, LAYERS, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable, hardnessOf, itemOf, layerOf, materialAt,
+  type Building,
+} from "./world";
 import { fromBase64, toBase64 } from "./util";
+import { PAINTS, paintById, type PaintPart, type Paintjob } from "./paint";
 
 export type Dir = "left" | "right" | "up" | "down";
 export const DIRS: Record<Dir, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+export type Mode = "sandbox" | "creative";
 
 /** `dir` is the direction key pressed last (and still held). */
 export interface Input { dir: Dir | null; up: boolean }
@@ -17,11 +23,19 @@ export interface Particle { x: number; y: number; vx: number; vy: number; life: 
 export interface Floater { x: number; y: number; text: string; color: string; life: number }
 /** One inventory slot: a stack of the same item. */
 export interface Stack { id: ItemId; n: number }
+/** Cargo left behind where the tank was destroyed or towed away; drive over it to pick it up again. */
+export interface Crate { c: number; r: number; slots: (Stack | null)[] }
 /** Stack slots in the inventory (3 rows of 10). How much you can carry is counted in items, not stacks. */
 export const STACK_SLOTS = 30;
+export type ToolId = keyof typeof TOOL_PRICE;
+
 export interface SaveData {
-  v: 1; seed: number; money: number; levels: Levels; slots?: (Stack | null)[]; inv?: ItemId[];
+  v: 1 | 2; seed: number; money: number; levels: Levels; slots?: (Stack | null)[]; inv?: ItemId[];
   fuel: number; hull: number; x: number; y: number; world: string;
+  // added in v2
+  mode?: Mode; clock?: number; lastDeath?: number; stats?: Stats; achieved?: Record<string, number>;
+  led?: boolean; boost?: boolean; checkpoints?: Record<number, [number, number]>; crates?: Crate[];
+  paint?: Paintjob; paints?: string[]; savedAt?: number;
 }
 interface Move { dc: number; dr: number; p: number }
 interface Dig { c: number; r: number; dir: Dir }
@@ -29,6 +43,7 @@ export type Tone = "warn" | "good";
 
 export class Game {
   world!: World;
+  mode: Mode = "sandbox";
   money!: number;
   levels!: Levels;
   slots!: (Stack | null)[];
@@ -41,33 +56,63 @@ export class Game {
   private lastSide: Dir = "right";
   move: Move | null = null;
   dig: Dig | null = null;
-  /** Dig progress (0-1) per tile index; cracks stay when you stop drilling. */
-  cracks = new Map<number, number>();
+  /** Dig progress (0-1) per tile index and when it was last drilled; cracks heal if you leave them. */
+  cracks = new Map<number, { p: number; t: number }>();
   particles: Particle[] = [];
   floaters: Floater[] = [];
   spin = 0;
   track = 0;
   shake = 0;
+  /** Real seconds played this session (for effects). */
   time = 0;
+  /** In-game time in seconds since the run started; drives day and night. */
+  clock = 0;
+  private lastDeath = 0;
+  stats: Stats = newStats();
+  achieved: Record<string, number> = {};
+  led = false;
+  boostOwned = false;
+  boostTime = 0;
+  boostCooldown = 0;
+  checkpoints: Record<number, [number, number]> = {};
+  crates: Crate[] = [];
+  /** Colours painted on each part, and the paints unlocked at the paint shop. */
+  paint: Paintjob = {};
+  paints: string[] = [];
   stranded = false;
   private outTimer = 0;
   private warned = { fuel: false, hull: false, full: -10 };
+  private achieveTimer = 0;
 
   onToast: (msg: string, tone?: Tone) => void = () => {};
   onStranded: (why: "fuel" | "hull") => void = () => {};
+  onLayer: (index: number) => void = () => {};
+  onAchievement: (a: AchievementDef, tier: number) => void = () => {};
 
   constructor(save?: SaveData | null) {
     if (save) this.load(save);
     else this.reset();
   }
 
-  reset(seed = Math.floor(Math.random() * 2 ** 31)) {
+  reset(mode: Mode = "sandbox", seed = Math.floor(Math.random() * 2 ** 31)) {
     this.world = new World(seed);
-    this.money = START_MONEY;
+    this.mode = mode;
+    this.money = mode === "creative" ? 1e9 : START_MONEY;
     this.levels = { drill: 0, armor: 0, tank: 0, cargo: 0 };
     this.slots = emptySlots();
-    this.fuel = TANK_LITERS[0];
+    this.fuel = tankLiters(0);
     this.hull = HULL.max;
+    this.clock = DAY.length * 0.05; // start in the early morning
+    this.lastDeath = this.clock;
+    this.stats = newStats();
+    this.achieved = {};
+    this.led = false;
+    this.boostOwned = false;
+    this.boostTime = this.boostCooldown = 0;
+    this.checkpoints = {};
+    this.crates = [];
+    this.paint = {};
+    this.paints = PAINTS.filter((p) => p.price === 0).map((p) => p.id);
     this.stranded = false;
     this.cracks.clear();
     this.toSpawn();
@@ -78,47 +123,88 @@ export class Game {
     // a save from an older, differently sized mine keeps its progress but gets a fresh mine
     const sameSize = tiles.length === W * H;
     this.world = new World(sameSize ? s.seed : Math.floor(Math.random() * 2 ** 31), sameSize ? tiles : undefined);
+    this.mode = s.mode === "creative" ? "creative" : "sandbox";
     this.money = s.money;
     const l: Partial<Levels> = s.levels ?? {};
-    this.levels = { drill: l.drill ?? 0, armor: l.armor ?? 0, tank: l.tank ?? 0, cargo: l.cargo ?? 0 };
+    // version 1 had 6 levels per part; now every tier takes 3 upgrades
+    const scale = s.v === 1 ? STEPS : 1;
+    const lv = (n?: number) => Math.min(MAX_LEVEL, Math.max(0, Math.floor((n ?? 0) * scale)));
+    this.levels = { drill: lv(l.drill), armor: lv(l.armor), tank: lv(l.tank), cargo: lv(l.cargo) };
     this.slots = emptySlots();
     if (Array.isArray(s.slots)) {
       s.slots.slice(0, STACK_SLOTS).forEach((st, i) => {
         if (st && st.id in ITEMS && st.n > 0) this.slots[i] = { id: st.id, n: Math.floor(st.n) };
       });
     } else for (const id of s.inv ?? []) if (id in ITEMS) this.addItem(id); // older saves: a flat list
-    this.fuel = s.fuel;
+    this.fuel = Math.min(s.fuel, this.tank);
     this.hull = Math.max(1, s.hull);
+    this.clock = s.clock ?? DAY.length * 0.05;
+    this.lastDeath = s.lastDeath ?? this.clock;
+    this.stats = { ...newStats(), ...(s.stats ?? {}) };
+    this.achieved = { ...(s.achieved ?? {}) };
+    this.led = !!s.led;
+    this.boostOwned = !!s.boost;
+    this.checkpoints = sameSize ? { ...(s.checkpoints ?? {}) } : {};
+    this.crates = sameSize ? (s.crates ?? []).filter((c) => c && Array.isArray(c.slots)) : [];
+    this.paints = [...new Set([...(s.paints ?? []), ...PAINTS.filter((p) => p.price === 0).map((p) => p.id)])];
+    this.paint = { ...(s.paint ?? {}) };
     this.col = Math.floor(s.x + 0.5);
     this.row = Math.floor(s.y + 0.5);
     if (!sameSize || this.world.solid(this.col, this.row)) this.toSpawn();
   }
 
   toSave(): SaveData {
+    const copy = (slots: (Stack | null)[]) => slots.map((st) => (st ? { ...st } : null));
     return {
-      v: 1, seed: this.world.seed, money: this.money, levels: { ...this.levels }, slots: this.slots.map((st) => (st ? { ...st } : null)),
+      v: 2, seed: this.world.seed, money: this.money, levels: { ...this.levels }, slots: copy(this.slots),
       fuel: this.fuel, hull: this.hull, x: this.col, y: this.row, world: toBase64(this.world.tiles),
+      mode: this.mode, clock: this.clock, lastDeath: this.lastDeath, stats: structuredClone(this.stats), achieved: { ...this.achieved },
+      led: this.led, boost: this.boostOwned, checkpoints: { ...this.checkpoints },
+      crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: copy(c.slots) })),
+      paint: { ...this.paint }, paints: [...this.paints], savedAt: Date.now(),
     };
   }
 
-  private toSpawn() {
-    this.col = SPAWN_COL;
+  private toSpawn(col = SPAWN_COL) {
+    this.col = col;
     this.row = SURF - 1;
     this.move = null;
     this.dig = null;
-    this.dir = "right";
+    this.dir = this.lastSide = "right";
   }
 
   /** Centre of the tank in tiles, including the part of a move already done. */
   get cx() { return this.col + 0.5 + (this.move ? this.move.dc * this.move.p : 0); }
   get cy() { return this.row + 0.5 + (this.move ? this.move.dr * this.move.p : 0); }
-  get tank() { return TANK_LITERS[this.levels.tank]; }
-  get cargoCap() { return CARGO_SLOTS[this.levels.cargo]; }
+  get tank() { return tankLiters(this.levels.tank); }
+  get cargoCap() { return cargoSlots(this.levels.cargo); }
+  get creative() { return this.mode === "creative"; }
   get underground() { return this.cy > SURF; }
+  /** Depth in tiles below the surface (each tile is 10 m). */
   get depth() { return Math.max(0, Math.floor(this.cy - SURF + 0.5)); }
   get layer() { return layerOf(Math.floor(this.cy)); }
   /** Hull points lost per second at the current depth. */
-  get wearRate() { return HULL.wearBase * Math.pow(HULL.layerMult, this.layer) * ARMOR_WEAR[this.levels.armor]; }
+  get wearRate() { return HULL.wearBase * Math.pow(HULL.layerMult, this.layer) * armorWear(this.levels.armor); }
+  /** Day number, starting at 1. */
+  get day() { return Math.floor(this.clock / DAY.length) + 1; }
+  /** 0 at sunrise; daylight until DAY.light / DAY.length, night after. */
+  get dayPhase() { return (this.clock % DAY.length) / DAY.length; }
+  /** How dark the surface is: 0 at noon-ish, 1 in the middle of the night, with a soft dusk and dawn. */
+  get nightness() {
+    const p = this.dayPhase, light = DAY.light / DAY.length, fade = 0.05;
+    if (p < fade) return 1 - p / fade; // dawn
+    if (p < light - fade) return 0;
+    if (p < light) return (p - (light - fade)) / fade; // dusk
+    return 1;
+  }
+  /** In-game clock as hours and minutes: daylight runs 06:00-20:00, the night 20:00-06:00. */
+  get clockText() {
+    const p = this.dayPhase, light = DAY.light / DAY.length;
+    const hours = p < light ? 6 + (p / light) * 14 : 20 + ((p - light) / (1 - light)) * 10;
+    const h = Math.floor(hours) % 24, m = Math.floor((hours % 1) * 60);
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+  get daysAlive() { return Math.floor((this.clock - this.lastDeath) / DAY.length); }
 
   /** The shop the tank is parked in front of, if any. */
   building(): Building | null {
@@ -130,16 +216,21 @@ export class Game {
 
   update(dt: number, inp: Input) {
     this.time += dt;
+    this.clock += dt;
     const under = this.underground;
+    const drains = under && !this.creative;
     // fuel only runs out underground; on the surface you can always drive to the pump
-    const powered = !this.stranded && (!under || this.fuel > 0);
+    const powered = !this.stranded && (!drains || this.fuel > 0);
+    if (this.boostTime > 0) this.boostTime = Math.max(0, this.boostTime - dt);
+    if (this.boostCooldown > 0) this.boostCooldown = Math.max(0, this.boostCooldown - dt);
     if (!this.stranded) {
-      if (this.move) this.updateMove(dt, under);
-      else if (this.dig) this.updateDig(dt, inp, powered, under);
+      if (this.move) this.updateMove(dt, drains);
+      else if (this.dig) this.updateDig(dt, inp, powered, drains);
       if (!this.move && !this.dig) this.decide(inp, powered);
     }
+    this.healCracks(dt);
 
-    if (under && !this.stranded) {
+    if (drains && !this.stranded) {
       this.hull = Math.max(0, this.hull - this.wearRate * dt);
       if (this.fuel <= 0) {
         this.fuel = 0;
@@ -160,8 +251,15 @@ export class Game {
     if (!this.stranded && (this.hull <= 0 || this.outTimer > 0.8)) {
       this.stranded = true;
       this.dig = null;
+      this.move = null;
       if (this.hull <= 0) this.explode();
       this.onStranded(this.hull <= 0 ? "hull" : "fuel");
+    }
+
+    this.achieveTimer -= dt;
+    if (this.achieveTimer <= 0) {
+      this.achieveTimer = 1;
+      this.checkAchievements();
     }
 
     this.shake = Math.max(0, this.shake - dt * 4);
@@ -202,24 +300,43 @@ export class Game {
     else if (diggable(t)) this.dig = { c: this.col + dc, r: this.row + dr, dir: d };
   }
 
-  private updateMove(dt: number, under: boolean) {
+  private updateMove(dt: number, drains: boolean) {
     const m = this.move!;
-    const speed = m.dr < 0 ? PHYS.climb : PHYS.speed;
+    const boost = this.boostTime > 0 ? BOOST.speed : 1;
+    const speed = (m.dr < 0 ? PHYS.climb : PHYS.speed) * boost;
     this.track += speed * dt;
     this.spin += dt * 1.5;
-    if (under) this.fuel -= (m.dr < 0 ? FUEL.climb : FUEL.drive) * dt;
+    if (drains) this.fuel -= (m.dr < 0 ? FUEL.climb : FUEL.drive) * (boost > 1 ? BOOST.fuel : 1) * dt;
     if (Math.random() < dt * 8) this.smoke();
+    if (boost > 1 && Math.random() < dt * 40) this.flame();
     m.p += speed * dt;
     if (m.p >= 1) {
       this.col += m.dc;
       this.row += m.dr;
       this.move = null;
+      this.stats.tiles++;
       // back on the surface after climbing: level out again
       if (this.row === SURF - 1 && this.dir === "up") this.dir = this.lastSide;
+      this.arrived();
     }
   }
 
-  private updateDig(dt: number, inp: Input, powered: boolean, under: boolean) {
+  /** Called on every tile the tank reaches: new layers, the deepest point, and crates to pick up. */
+  private arrived() {
+    const d = this.row - SURF;
+    if (d > this.stats.deepest) this.stats.deepest = d;
+    const l = layerOf(this.row);
+    if (l > 0 && !this.stats.layers.includes(l)) {
+      this.stats.layers.push(l);
+      this.checkpoints[l] = [this.col, this.row];
+      this.onLayer(l);
+      this.checkAchievements();
+    }
+    const crate = this.crates.find((c) => c.c === this.col && c.r === this.row);
+    if (crate) this.openCrate(crate);
+  }
+
+  private updateDig(dt: number, inp: Input, powered: boolean, drains: boolean) {
     const d = this.dig!;
     const t = this.world.get(d.c, d.r);
     if (inp.dir !== d.dir || !powered || !diggable(t)) {
@@ -227,10 +344,10 @@ export class Game {
       return;
     }
     const key = d.r * W + d.c;
-    const p = (this.cracks.get(key) ?? 0) + (dt * DRILL_POWER[this.levels.drill]) / hardnessOf(t, d.r);
+    const p = (this.cracks.get(key)?.p ?? 0) + (dt * drillPower(this.levels.drill)) / hardnessOf(t, d.r);
     this.spin += dt * 6;
     this.shake = 1;
-    if (under) this.fuel -= FUEL.dig * dt;
+    if (drains) this.fuel -= FUEL.dig * dt;
     const [dc, dr] = DIRS[d.dir];
     // debris flies from the spot where the drill touches the block
     const hx = this.col + 0.5 + dc * 0.55, hy = this.row + 0.5 + dr * 0.55;
@@ -239,17 +356,37 @@ export class Game {
       this.cracks.delete(key);
       this.world.set(d.c, d.r, AIR);
       this.debris(d.c + 0.5, d.r + 0.5, t, d.r, 10);
-      this.collect(itemOf(t), d.c + 0.5, d.r + 0.3);
+      this.mined(itemOf(t), d.c + 0.5, d.r + 0.3);
       this.dig = null;
       this.move = { dc, dr, p: 0 }; // drive into the hole
-    } else this.cracks.set(key, p);
+    } else this.cracks.set(key, { p, t: this.time });
+  }
+
+  /** Rock you started drilling but left alone slowly grows back together. */
+  private healCracks(dt: number) {
+    for (const [key, c] of this.cracks) {
+      if (this.dig && key === this.dig.r * W + this.dig.c) continue;
+      if (this.time - c.t < CRACK_HEAL.after) continue;
+      c.p -= CRACK_HEAL.rate * dt;
+      if (c.p <= 0) this.cracks.delete(key);
+    }
   }
 
   private smoke() {
     const [dc, dr] = DIRS[this.dir];
     this.particles.push({
-      x: this.cx - dc * 0.45, y: this.cy - dr * 0.45 - 0.2, vx: (Math.random() - 0.5) * 0.4, vy: -0.6 - Math.random() * 0.4,
+      x: this.cx - dc * 0.45, y: this.cy - dr * 0.45 - (this.underground ? 0 : 0.2), vx: (Math.random() - 0.5) * 0.4, vy: -0.6 - Math.random() * 0.4,
       life: 0.7, max: 0.7, color: "#8c8f96", size: 0.06 + Math.random() * 0.05, grav: 0,
+    });
+  }
+
+  /** Flames out of the back while the boost is on. */
+  private flame() {
+    const [dc, dr] = DIRS[this.dir];
+    this.particles.push({
+      x: this.cx - dc * 0.5 + (Math.random() - 0.5) * 0.15, y: this.cy - dr * 0.5 + (Math.random() - 0.5) * 0.15,
+      vx: -dc * (2 + Math.random() * 2), vy: -dr * (2 + Math.random() * 2),
+      life: 0.25, max: 0.25, color: Math.random() < 0.5 ? "#ff8a1e" : "#ffe07a", size: 0.1 + Math.random() * 0.08, grav: 0,
     });
   }
 
@@ -276,8 +413,14 @@ export class Game {
     }
   }
 
-  private collect(item: ItemId | null, x: number, y: number) {
+  /** A block broke: count it for the stats and put it in the cargo hold if there is room. */
+  private mined(item: ItemId | null, x: number, y: number) {
     if (!item) return;
+    const def = ITEMS[item];
+    if (def.kind === "ore" || def.kind === "gem") {
+      this.stats.ores++;
+      this.stats.mined[item] = (this.stats.mined[item] ?? 0) + 1;
+    }
     if (this.carried >= this.cargoCap) {
       if (this.time - this.warned.full > 2.5) {
         this.warned.full = this.time;
@@ -286,11 +429,23 @@ export class Game {
       return;
     }
     this.addItem(item);
-    const def = ITEMS[item];
     if (def.kind !== "rock") this.floaters.push({ x, y, text: `+${def.name}`, color: def.color, life: 1.4 });
   }
 
-  // ---------------------------------------------------------------- cargo & shops
+  /** Reports achievement tiers reached since the last check. */
+  checkAchievements() {
+    if (this.creative) return; // creative runs don't count
+    for (const a of ACHIEVEMENTS) {
+      const n = tiersReached(a, this.stats, this.daysAlive);
+      const had = this.achieved[a.id] ?? 0;
+      if (n > had) {
+        this.achieved[a.id] = n;
+        this.onAchievement(a, n);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- cargo
 
   /** Total number of items carried (this is what the cargo hold limits). */
   get carried() {
@@ -298,18 +453,18 @@ export class Game {
   }
 
   /** Puts an item on its stack, or on the first free slot. */
-  private addItem(id: ItemId) {
+  private addItem(id: ItemId, n = 1) {
     const st = this.slots.find((x) => x?.id === id);
-    if (st) st.n++;
+    if (st) st.n += n;
     else {
       const i = this.slots.indexOf(null);
-      if (i >= 0) this.slots[i] = { id, n: 1 };
+      if (i >= 0) this.slots[i] = { id, n };
     }
   }
 
   /** A few colours of what is in the hopper, for drawing the ore pile. */
   cargoColors(): string[] {
-    return this.slots.flatMap((st) => (st ? Array(Math.min(st.n, 2)).fill(ITEMS[st.id].color) : [])).slice(0, 6);
+    return this.slots.flatMap((st) => (st && ITEMS[st.id].kind !== "tool" ? Array(Math.min(st.n, 2)).fill(ITEMS[st.id].color) : [])).slice(0, 6);
   }
 
   /** Items in the tank grouped by type, cheapest first. */
@@ -317,6 +472,10 @@ export class Game {
     const m = new Map<ItemId, number>();
     for (const st of this.slots) if (st) m.set(st.id, (m.get(st.id) ?? 0) + st.n);
     return ITEM_ORDER.filter((id) => m.has(id)).map((id) => [id, m.get(id)!]);
+  }
+
+  count(id: ItemId) {
+    return this.slots.reduce((s, st) => s + (st?.id === id ? st.n : 0), 0);
   }
 
   cargoValue() {
@@ -346,15 +505,143 @@ export class Game {
     }
   }
 
+  /** Leaves the cargo in a crate at the current spot (merged with a crate that is already there). */
+  private leaveCrate() {
+    if (!this.slots.some(Boolean)) return;
+    let crate = this.crates.find((c) => c.c === this.col && c.r === this.row);
+    if (!crate) this.crates.push((crate = { c: this.col, r: this.row, slots: emptySlots() }));
+    for (const st of this.slots) {
+      if (!st) continue;
+      const same = crate.slots.find((x) => x?.id === st.id);
+      if (same) same.n += st.n;
+      else {
+        const i = crate.slots.indexOf(null);
+        if (i >= 0) crate.slots[i] = { ...st };
+      }
+    }
+    this.slots = emptySlots();
+  }
+
+  /** Takes what fits from a crate; the rest stays inside. */
+  private openCrate(crate: Crate) {
+    let took = 0;
+    for (let i = 0; i < crate.slots.length; i++) {
+      const st = crate.slots[i];
+      if (!st) continue;
+      const n = Math.min(st.n, this.cargoCap - this.carried);
+      if (n <= 0) break;
+      this.addItem(st.id, n);
+      st.n -= n;
+      took += n;
+      if (st.n <= 0) crate.slots[i] = null;
+    }
+    if (!crate.slots.some(Boolean)) this.crates = this.crates.filter((c) => c !== crate);
+    if (took) {
+      this.floaters.push({ x: this.cx, y: this.cy - 0.4, text: `+${took} recovered`, color: "#ffd21f", life: 1.6 });
+      this.onToast(crate.slots.some(Boolean) ? "Cargo recovered, but some is still in the crate." : "Cargo recovered!", "good");
+    } else if (crate.slots.some(Boolean)) this.onToast("Your cargo hold is full: the crate stays here.", "warn");
+  }
+
+  // ---------------------------------------------------------------- tools (right-click → Use)
+
+  /** Uses one tool from inventory slot i. Returns a message for the player, or null if nothing happened. */
+  useItem(i: number): string | null {
+    const st = this.slots[i];
+    if (!st || ITEMS[st.id].kind !== "tool") return null;
+    let msg: string;
+    if (st.id === "teleport") {
+      if (this.stranded && this.hull <= 0) return null;
+      this.toSpawn(MARKET_DOOR);
+      this.stranded = false;
+      this.outTimer = 0;
+      msg = "Teleported to the market.";
+    } else if (st.id === "repairkit") {
+      if (this.hull >= HULL.max) return "Your hull is already fully repaired.";
+      this.hull = Math.min(HULL.max, this.hull + REPAIR_KIT_HULL);
+      msg = `Repaired +${REPAIR_KIT_HULL}% hull.`;
+    } else {
+      if (this.fuel >= this.tank) return "Your tank is already full.";
+      this.fuel = Math.min(this.tank, this.fuel + this.tank * JERRYCAN_FUEL);
+      this.outTimer = 0;
+      if (this.stranded && this.hull > 0) this.stranded = false;
+      msg = `Added ${Math.round(JERRYCAN_FUEL * 100)}% fuel.`;
+    }
+    this.drop(i, 1);
+    return msg;
+  }
+
+  // ---------------------------------------------------------------- shops
+
+  private pay(price: number): boolean {
+    if (this.money < price) return false;
+    this.money -= price;
+    return true;
+  }
+
   sell(id?: ItemId): number {
     let total = 0;
     this.slots = this.slots.map((st) => {
-      if (!st || (id && st.id !== id)) return st;
+      if (!st || (id && st.id !== id) || ITEMS[st.id].kind === "tool") return st;
       total += st.n * ITEMS[st.id].value;
       return null;
     });
     this.money += total;
+    this.stats.earned += total;
+    this.checkAchievements();
     return total;
+  }
+
+  buyTool(id: ToolId): boolean {
+    if (this.carried >= this.cargoCap || !this.pay(TOOL_PRICE[id])) return false;
+    this.addItem(id);
+    return true;
+  }
+
+  buyLed(): boolean {
+    if (this.led || !this.pay(LED.price)) return false;
+    this.led = true;
+    return true;
+  }
+
+  buyBoost(): boolean {
+    if (this.boostOwned || !this.pay(BOOST.price)) return false;
+    this.boostOwned = true;
+    return true;
+  }
+
+  /** Shift: double speed for a few seconds, then a cooldown. */
+  tryBoost(): boolean {
+    if (!this.boostOwned || this.boostCooldown > 0 || this.stranded) return false;
+    this.boostTime = BOOST.duration;
+    this.boostCooldown = BOOST.cooldown;
+    return true;
+  }
+
+  /** Fee to teleport to a layer's checkpoint: more for deeper layers. */
+  teleportFee(layer: number) { return this.creative ? 0 : 50 + LAYERS[layer].from * 2; }
+
+  teleportTo(layer: number): boolean {
+    const cp = this.checkpoints[layer];
+    if (!cp || !this.pay(this.teleportFee(layer))) return false;
+    this.world.set(cp[0], cp[1], AIR); // the spot you once stood on is open again
+    this.col = cp[0];
+    this.row = cp[1];
+    this.move = this.dig = null;
+    this.dir = "down";
+    return true;
+  }
+
+  buyPaint(id: string): boolean {
+    const p = paintById(id);
+    if (!p || this.paints.includes(id) || !this.pay(p.price)) return false;
+    this.paints.push(id);
+    return true;
+  }
+
+  /** Paints a part with an unlocked colour, or back to its upgrade colour (null). */
+  setPaint(part: PaintPart, id: string | null) {
+    if (id === null) delete this.paint[part];
+    else if (this.paints.includes(id)) this.paint[part] = paintById(id)!.color;
   }
 
   refuelCost() { return Math.ceil((this.tank - this.fuel) * FUEL.price); }
@@ -386,33 +673,33 @@ export class Game {
   buyUpgrade(key: UpgradeKey): boolean {
     const lvl = this.levels[key];
     const def = UPGRADES.find((u) => u.key === key)!;
-    if (lvl >= MAX_LEVEL) return false;
-    const price = upgradePrice(def, lvl + 1);
-    if (this.money < price) return false;
-    this.money -= price;
+    if (lvl >= MAX_LEVEL || !this.pay(upgradePrice(def, lvl + 1))) return false;
     this.levels[key] = lvl + 1;
+    this.stats.upgrades++;
+    this.checkAchievements();
     return true;
   }
 
   towFee() { return Math.min(Math.floor(this.money), Math.round(25 + this.depth * 0.6)); }
 
-  /** Out of fuel: a tow truck pulls you to the garage. You lose your cargo and pay a fee. */
+  /** Out of fuel: a tow truck pulls you to the garage. Your cargo stays behind in a crate, and you pay a fee. */
   tow() {
     this.money -= this.towFee();
-    this.slots = emptySlots();
+    this.leaveCrate();
     this.fuel = Math.max(this.fuel, this.tank * 0.3);
     this.stranded = false;
     this.outTimer = 0;
     this.toSpawn();
   }
 
-  /** Destroyed: you respawn at the garage with a patched-up hull, but the cargo is gone. */
+  /** Destroyed: you respawn at the garage with a new hull; your cargo waits in a crate where you died. */
   respawn() {
-    this.slots = emptySlots();
+    this.leaveCrate();
     this.hull = HULL.max;
     this.fuel = Math.max(this.fuel, this.tank * 0.3);
     this.stranded = false;
     this.outTimer = 0;
+    this.lastDeath = this.clock;
     this.toSpawn();
   }
 }
