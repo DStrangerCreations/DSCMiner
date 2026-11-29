@@ -31,7 +31,18 @@ const ui = new UI(game, root, {
     save("manual");
   },
   toTitle: () => ui.showTitle(true),
-  signIn: () => cloud.signIn().catch(() => ui.toast("Signing in didn't work. Try again?", "warn")),
+  signIn: () => cloud.signIn().catch((e: { code?: string }) => {
+    // tell the player what went wrong instead of a generic error
+    const code = e?.code ?? "";
+    if (code.includes("popup-closed") || code.includes("cancelled-popup")) return;
+    const msg = code.includes("operation-not-allowed") || code.includes("configuration-not-found")
+      ? "Google sign-in isn't switched on for this game yet."
+      : code.includes("popup-blocked") ? "Your browser blocked the sign-in window. Allow pop-ups and try again."
+      : code.includes("unauthorized-domain") ? "Signing in isn't allowed on this address."
+      : code.includes("network") ? "No internet connection. Try again when you're online."
+      : "Signing in didn't work. Try again?";
+    ui.toast(msg, "warn");
+  }),
   signOut: () => cloud.signOut().then(() => ui.toast("Signed out. Your game is still saved on this device.")),
   loadCloud: (s: SaveData) => {
     game.restore(s);
