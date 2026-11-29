@@ -12,7 +12,7 @@ npm run dev
 
 Production build: `npm run build` (output in `dist/`).
 
-Play online: **https://dscminer.web.app**. It installs as an app (desktop and phone) and keeps working offline.
+Play online: **https://miner.dstrangercreations.nl** (also at https://dscminer.web.app). It installs as an app (desktop and phone) and keeps working offline.
 Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer`).
 
 ## Controls
