@@ -128,7 +128,7 @@ export class UI {
 
   private refreshHint() {
     const k = (a: Action) => `<kbd>${keyLabel(keys[a])}</kbd>`;
-    this.hint.innerHTML = `${k("left")}${k("up")}${k("down")}${k("right")} drive &amp; drill · ${k("inventory")} inventory · ${k("interact")} shop · <kbd>Esc</kbd> menu`;
+    this.hint.innerHTML = `${k("left")}${k("up")}${k("down")}${k("right")} drive &amp; drill · ${k("inventory")} inventory · ${k("interact")} use · <kbd>Esc</kbd> menu`;
     this.last.delete("prompt");
   }
 

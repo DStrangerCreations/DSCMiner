@@ -8,7 +8,7 @@ export const ACTIONS: { key: Action; label: string }[] = [
   { key: "left", label: "Drive left" },
   { key: "right", label: "Drive right" },
   { key: "inventory", label: "Open inventory" },
-  { key: "interact", label: "Use a shop" },
+  { key: "interact", label: "Use" },
 ];
 
 const DEFAULTS: Record<Action, string> = { up: "w", down: "s", left: "a", right: "d", inventory: "i", interact: "e" };
