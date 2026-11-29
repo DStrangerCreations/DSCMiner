@@ -89,7 +89,7 @@ export function drawBanner(c: HTMLCanvasElement, w: number) {
     g.fillRect(tx + T * 0.6 + D() * T * 0.6, ty - T * 0.6 + D() * T * 1.1, s, s);
   }
   drawTank(g, tx, ty, T * 1.35, {
-    drill: 18, armor: 9, tank: 6, cargo: 12, angle: 0, spin: 0.35, track: 0.3,
+    drill: 6, armor: 6, tank: 6, cargo: 6, angle: 0, spin: 0.35, track: 0.3, // every part at Iron III
     fill: 0.8, fillColors: ["#c9a588", "#26262c", "#c9a588", "#26262c", "#c9a588"], fuel: 0.8,
   });
   g.restore();
