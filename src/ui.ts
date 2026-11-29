@@ -5,6 +5,7 @@ import type { Game, Tone } from "./game";
 import { ITEMS, type ItemId } from "./items";
 import { ACTIONS, actionFor, bind, keyLabel, keys, resetKeys, type Action } from "./keys";
 import { itemIcon } from "./textures";
+import { ZOOM, setZoom, settings } from "./settings";
 import { LAYER_NAMES } from "./world";
 import { money } from "./util";
 
@@ -295,7 +296,12 @@ export class UI {
     const rows = ACTIONS.map((a) => `<tr><td>${a.label}</td><td>
         <button class="bind${this.capture === a.key ? " waiting" : ""}" data-act="bind" data-a="${a.key}">
           ${this.capture === a.key ? "Press a key…" : keyLabel(keys[a.key])}</button></td></tr>`).join("");
-    return `<h3 class="sub">Controls</h3>
+    const zoom = Math.round(settings.zoom * 100);
+    return `<h3 class="sub">Display</h3>
+      <label class="zoom"><span>Zoom</span>
+        <input type="range" min="${ZOOM.min * 100}" max="${ZOOM.max * 100}" step="${ZOOM.step * 100}" value="${zoom}" data-zoom>
+        <b data-zoom-label>${zoom}%</b></label>
+      <h3 class="sub">Controls</h3>
       <table class="binds"><tbody>${rows}
         <tr><td>Menu</td><td><button class="bind" disabled>Esc</button></td></tr>
         <tr><td>Drill</td><td class="dim">Drive into rock</td></tr>
@@ -400,6 +406,12 @@ export class UI {
   /** Keeps the slider and the number box of the drop menu in sync. */
   private onAmount(e: Event) {
     const t = e.target as HTMLInputElement;
+    if (t.matches("[data-zoom]")) {
+      // the game behind the menu zooms live while you drag
+      setZoom(Number(t.value) / 100);
+      $(this.panel, "[data-zoom-label]").textContent = `${Math.round(settings.zoom * 100)}%`;
+      return;
+    }
     if (!t.matches("[data-amount]")) return;
     const max = Number(t.max), v = Math.max(1, Math.min(max, Math.floor(Number(t.value) || 1)));
     this.panel.querySelectorAll<HTMLInputElement>("[data-amount]").forEach((el) => { if (el !== t) el.value = String(v); });

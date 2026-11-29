@@ -191,7 +191,10 @@ export class Game {
   /** Standing still on a tile: fall, or start the next move or dig. */
   private decide(inp: Input, powered: boolean) {
     const climbing = inp.up && powered && this.canClimb();
-    if (this.world.get(this.col, this.row + 1) === AIR && !climbing) {
+    // the tank stays put on the surface (even over its own hole) and inside a shaft or tunnel;
+    // it only falls through open space with nothing around it, like a cave
+    const held = this.row < SURF || this.world.solid(this.col - 1, this.row) || this.world.solid(this.col + 1, this.row);
+    if (this.world.get(this.col, this.row + 1) === AIR && !held && !climbing) {
       if (this.fallSpeed === 0) this.fallSpeed = PHYS.fallStart;
       this.move = { dc: 0, dr: 1, p: 0, fall: true };
       return;

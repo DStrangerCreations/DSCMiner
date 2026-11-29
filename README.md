@@ -1,33 +1,52 @@
 # DSC Miner
 
-Graaf diep met je boortank, vind erts en edelstenen, verkoop ze boven en koop upgrades in de garage.
-Het spel zelf is volledig Engelstalig.
+Dig deep with your drill tank, find ore and gems, sell them at the surface and buy upgrades at the garage.
+A browser game by DSC, built with TypeScript and the canvas API (no game engine).
 
-## Starten
+## Getting started
 
-```powershell
+```bash
 npm install
 npm run dev
 ```
 
-Bouwen voor productie: `npm run build` (resultaat in `dist/`).
+Production build: `npm run build` (output in `dist/`).
 
-## Besturing
+## Controls
 
-- `WASD`: rijden en boren in vier richtingen (rij tegen steen aan om erdoorheen te boren)
-- `W`: ondergronds omhoog rijden (of boren); aan de oppervlakte alleen links, rechts en omlaag
-- `I`: inventory · `E`: winkel gebruiken (boven) · `Esc`: menu (Resume, Save game, Options)
-- Alle toetsen zijn aan te passen via Esc → Options; dat wordt in de browser onthouden.
+- `WASD`: drive and drill in four directions (drive into rock to drill through it)
+- `W`: drive (or drill) up underground; on the surface you can only go left, right and down
+- `I`: inventory · `E`: use a shop on the surface · `Esc`: menu (Resume, Save game, Options)
+- Every key can be rebound in Esc → Options, and the zoom level can be changed there too.
+  Both are remembered in the browser.
 
-## Hoe het werkt
+## How it works
 
-- **Brandstof** loopt alleen ondergronds leeg (rijden, omhoog rijden, boren). Tanken bij het Fuel Station.
-- **Slijtage:** ondergronds gaat je tank langzaam kapot. Per laag (40 m) gaat dat 1,3× sneller; pantser remt het af. Bij 0% wordt je tank vernietigd: lading kwijt, respawn bij de garage. Vallen geeft geen schade.
-- **Inventory (`I`):** 3 rijen van 10 vakken; gelijke items stapelen. De Cargo Hold bepaalt hoeveel items je in totaal draagt (25 → 120). Sleep een stapel naar een ander vak om te sorteren, buiten het raster om alles weg te gooien, of rechtsklik → Drop… om een aantal weg te gooien.
-- **Upgrades** (elk 6×): Drill, Armor, Fuel Tank en Cargo Hold, via Copper → Iron → Gold → Emerald → Amethyst → Cobalt.
-  Elk onderdeel krijgt per niveau een andere vorm en kleur.
-- Zonder brandstof haalt de sleeptruck je op naar de garage: je verliest je lading en betaalt een fee.
+- **Fuel** only drains underground (driving, going up, drilling). Refill it at the Fuel Station.
+- **Wear:** underground your tank slowly breaks down. Every layer (40 m) it wears 1.3× faster; armor slows it down.
+  At 0% hull the tank is destroyed: your cargo is lost and you respawn at the garage. Falling does no damage.
+- **Inventory (`I`):** 3 rows of 10 slots; items of the same kind stack. The Cargo Hold decides how many items you
+  can carry in total (25 → 120). Drag a stack to another slot to sort, drag it out of the grid to drop all of it,
+  or right-click → Drop… to drop a number of them.
+- **Upgrades** (6 levels each): Drill, Armor, Fuel Tank and Cargo Hold, going Copper → Iron → Gold → Emerald →
+  Amethyst → Cobalt. Every part changes shape and colour with each level.
+- **Out of fuel:** a tow truck brings you back to the garage; you lose your cargo and pay a fee.
 
-De mijn is 128 tegels breed en 420 diep; het platform met de winkels staat in het midden.
-Alle balansgetallen (prijzen, slijtage, brandstof, boorsnelheid) staan in `src/config.ts`.
-Voortgang wordt automatisch in de browser bewaard (localStorage), en via Esc → Save game. Bij het openen kies je Continue of New game. Tijdens ontwikkelen kun je met `?nosave` spelen zonder je save te overschrijven.
+The mine is 128 tiles wide and 420 deep, with the shop platform in the middle.
+All balance numbers (prices, wear, fuel, drill speed) live in `src/config.ts`.
+
+Progress is saved automatically in the browser (localStorage), or with Esc → Save game. When you open the game you
+choose Continue or New game. During development you can add `?nosave` to the URL to play without overwriting your save.
+
+## Project layout
+
+| File | What it does |
+|---|---|
+| `src/world.ts` | The mine grid: layers, caves, ore veins and the shop platform, generated from a seed |
+| `src/game.ts` | Game rules: tile-by-tile driving, digging, fuel, wear, inventory stacks and the shops |
+| `src/render.ts` | Draws the sky, tiles, shops, particles, the tank and the underground darkness |
+| `src/tank.ts` | The drill tank (side and top view), changing per upgrade tier |
+| `src/textures.ts` | Pixel-art textures for rock, ore and cut gems, and the item icons |
+| `src/ui.ts` | HUD and panels: title, pause menu, options, garage, market, fuel station, inventory |
+| `src/keys.ts`, `src/settings.ts` | Key bindings and display settings, saved in the browser |
+| `src/config.ts` | Balance numbers |

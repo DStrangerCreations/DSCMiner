@@ -1,9 +1,10 @@
-// Draws the world, the shops, the cart, particles and the underground darkness.
+// Draws the world, the shops, the tank, particles and the underground darkness.
 import { drawTank } from "./tank";
 import { DIRS, type Dir, type Game } from "./game";
 import { crackTex, grassTex, materialTex, oreTex, wallTex } from "./textures";
 import { AIR, BUILDINGS, DIRT, H, ORE0, SURF, W, materialAt, type Building } from "./world";
 import { clamp } from "./util";
+import { settings } from "./settings";
 
 const variant = (c: number, r: number) => ((Math.imul(c, 73856093) ^ Math.imul(r, 19349663)) >>> 0) & 3;
 const ANGLE: Record<Dir, number> = { right: 0, down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 };
@@ -13,6 +14,7 @@ export class Renderer {
   private dark = document.createElement("canvas");
   private dg: CanvasRenderingContext2D;
   ts = 48;
+  private baseTs = 48;
   private w = 0;
   private h = 0;
   private dpr = 1;
@@ -38,12 +40,20 @@ export class Renderer {
     }
     this.canvas.style.width = this.w + "px";
     this.canvas.style.height = this.h + "px";
-    // tiles stay a whole multiple of the 16 px textures, so the pixel art stays crisp
-    this.ts = this.h < 650 ? 32 : this.h > 1250 ? 64 : 48;
+    // base tile size for this screen height; the zoom setting scales it
+    this.baseTs = this.h < 650 ? 32 : this.h > 1250 ? 64 : 48;
   }
 
   draw(game: Game, dt: number) {
-    const { g, ts, w, h } = this;
+    // tile size from the zoom setting, rounded to whole pixels so the pixel art stays sharp
+    const ts = Math.max(16, Math.round(this.baseTs * settings.zoom));
+    if (ts !== this.ts) {
+      // keep the camera on the same spot when zooming
+      this.camX *= ts / this.ts;
+      this.camY *= ts / this.ts;
+      this.ts = ts;
+    }
+    const { g, w, h } = this;
     // camera follows the cart smoothly, clamped to the world
     const tx = clamp(game.cx * ts - w / 2, 0, Math.max(0, W * ts - w));
     const ty = clamp(game.cy * ts - h / 2, -2 * ts, H * ts - h);

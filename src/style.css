@@ -173,3 +173,8 @@ button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
 .binds .dim { color: var(--dim); font-size: 13px; }
 .bind { min-width: 110px; font: 700 14px ui-monospace, monospace; }
 .bind.waiting { border-color: var(--yellow); color: var(--yellow); animation: blink .8s steps(2) infinite; }
+
+/* options: zoom slider */
+.zoom { display: grid; grid-template-columns: 70px 1fr 56px; gap: 12px; align-items: center; margin-bottom: 14px; }
+.zoom input { width: 100%; accent-color: var(--blue); }
+.zoom b { text-align: right; font-variant-numeric: tabular-nums; }
