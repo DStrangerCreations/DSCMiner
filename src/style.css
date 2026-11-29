@@ -358,8 +358,14 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   display: grid; grid-template-columns: repeat(2, 76px); gap: 8px; }
 .t-acts button { height: 56px; border-radius: 14px; font-weight: 800; padding: 0; }
 .t-acts [data-a="boost"] { color: #ffb02e; }
+.t-acts [data-a="use"] { font-size: 20px; }
+.t-menu { position: fixed; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top));
+  height: 44px; padding: 0 16px; border-radius: 12px; font-weight: 800; }
 @media (pointer: coarse) {
   .keys { display: none; }
+  .toasts { top: 66px; } /* below the Menu button */
+  /* the shop prompt sits low in the middle, above the controls, instead of over the HUD */
+  .prompt { top: auto; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 196px); }
   .hud { top: 8px; left: 8px; }
 }
 

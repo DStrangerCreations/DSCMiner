@@ -1,4 +1,5 @@
-// On-screen controls for phones and tablets: a direction pad on the left, buttons on the right.
+// On-screen controls for phones and tablets: a direction pad on the left, E above Bag on the right
+// with Boost next to Bag, and Menu in the top-right corner.
 // They only appear on touch screens; a keyboard keeps working next to them.
 import type { Dir } from "./game";
 
@@ -22,11 +23,11 @@ export function setupTouch(root: HTMLElement, hooks: TouchHooks) {
       <button data-d="right" aria-label="Right">▶</button>
       <button data-d="down" aria-label="Down">▼</button>
     </div>
+    <button class="t-menu" data-a="menu">Menu</button>
     <div class="t-acts">
-      <button data-a="menu">Menu</button>
-      <button data-a="inventory">Bag</button>
-      <button data-a="use">Use</button>
-      <button data-a="boost">Boost</button>
+      <button data-a="use" style="grid-area: 1 / 2">E</button>
+      <button data-a="boost" style="grid-area: 2 / 1">Boost</button>
+      <button data-a="inventory" style="grid-area: 2 / 2">Bag</button>
     </div>`;
   root.append(el);
   el.addEventListener("contextmenu", (e) => e.preventDefault());
