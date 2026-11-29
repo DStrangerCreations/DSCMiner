@@ -36,17 +36,15 @@ export const UPGRADES: UpgradeDef[] = [
 
 export const upgradePrice = (u: UpgradeDef, level: number) => Math.round((BASE_PRICE[level] * u.mult) / 5) * 5;
 
-/** Physics in tiles and seconds. */
-export const PHYS = { gravity: 20, thrust: 36, accel: 26, maxSpeed: 4.2, maxRise: 5.5, maxFall: 14, friction: 18, airFriction: 4 };
-/** The cart's collision box in tiles (it fits through a one-tile tunnel). */
-export const CART = { w: 0.84, h: 0.7 };
+/** Movement in tiles per second. The tank moves one tile at a time in four directions. */
+export const PHYS = { speed: 4, climb: 2.6, gravity: 24, fallStart: 2, maxFall: 12 };
 /** Fuel use in litres per second (only underground), and the price per litre. */
-export const FUEL = { drive: 0.1, dig: 0.14, thrust: 0.18, price: 3 };
+export const FUEL = { drive: 0.1, climb: 0.16, dig: 0.14, price: 3 };
 /**
  * Hull: wear per second underground grows by `layerMult` for every layer you go down,
- * armor scales it down. A hard landing above `fallSafe` tiles/s also costs hull.
+ * armor scales it down. At 0 the tank is destroyed and you respawn at the garage.
  */
-export const HULL = { max: 100, wearBase: 0.2, layerMult: 1.3, repairPrice: 2, fallSafe: 9, fallDamage: 7 };
+export const HULL = { max: 100, wearBase: 0.2, layerMult: 1.3, repairPrice: 2 };
 /** Rows per underground layer. */
 export const LAYER_ROWS = 40;
 export const START_MONEY = 25;

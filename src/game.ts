@@ -1,23 +1,27 @@
 // Game state and rules: driving, digging, fuel, wear, cargo and the shops.
+// The tank moves one tile at a time in four directions and turns to face where it goes.
 import {
-  ARMOR_WEAR, CARGO_SLOTS, CART, DRILL_POWER, FUEL, HULL, MAX_LEVEL, PHYS, START_MONEY, TANK_LITERS, UPGRADES,
+  ARMOR_WEAR, CARGO_SLOTS, DRILL_POWER, FUEL, HULL, MAX_LEVEL, PHYS, START_MONEY, TANK_LITERS, UPGRADES,
   upgradePrice, type Levels, type UpgradeKey,
 } from "./config";
 import { ITEMS, ITEM_ORDER, type ItemId } from "./items";
-import { AIR, BUILDINGS, SPAWN_X, SURF, W, World, diggable, hardnessOf, itemOf, layerOf, materialAt, type Building } from "./world";
-import { clamp, fromBase64, toBase64 } from "./util";
+import { AIR, BUILDINGS, SPAWN_COL, SURF, W, World, diggable, hardnessOf, itemOf, layerOf, materialAt, type Building } from "./world";
+import { fromBase64, toBase64 } from "./util";
 
-export interface Input { left: boolean; right: boolean; up: boolean; down: boolean }
-export interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number }
+export type Dir = "left" | "right" | "up" | "down";
+export const DIRS: Record<Dir, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+
+/** `dir` is the direction key pressed last (and still held). */
+export interface Input { dir: Dir | null; up: boolean }
+export interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number; grav: number }
 export interface Floater { x: number; y: number; text: string; color: string; life: number }
 export interface SaveData {
   v: 1; seed: number; money: number; levels: Levels; inv: ItemId[];
   fuel: number; hull: number; x: number; y: number; world: string;
 }
-type Dig = { c: number; r: number; dir: "down" | "left" | "right" };
+interface Move { dc: number; dr: number; p: number; fall: boolean }
+interface Dig { c: number; r: number; dir: Dir }
 export type Tone = "warn" | "good";
-
-const EPS = 1e-6;
 
 export class Game {
   world!: World;
@@ -26,21 +30,20 @@ export class Game {
   inv!: ItemId[];
   fuel!: number;
   hull!: number;
-  x!: number;
-  y!: number;
-  vx = 0;
-  vy = 0;
-  grounded = false;
-  facing: 1 | -1 = 1;
-  drillDown = false;
+  /** The tile the tank is in (or moving out of). */
+  col!: number;
+  row!: number;
+  dir: Dir = "right";
+  private lastSide: Dir = "right";
+  move: Move | null = null;
   dig: Dig | null = null;
+  private fallSpeed = 0;
   /** Dig progress (0-1) per tile index; cracks stay when you stop drilling. */
   cracks = new Map<number, number>();
   particles: Particle[] = [];
   floaters: Floater[] = [];
   spin = 0;
-  wheel = 0;
-  thrusting = false;
+  track = 0;
   shake = 0;
   time = 0;
   stranded = false;
@@ -62,6 +65,8 @@ export class Game {
     this.inv = [];
     this.fuel = TANK_LITERS[0];
     this.hull = HULL.max;
+    this.stranded = false;
+    this.cracks.clear();
     this.toSpawn();
   }
 
@@ -72,39 +77,43 @@ export class Game {
     this.levels = { drill: l.drill ?? 0, armor: l.armor ?? 0, tank: l.tank ?? 0, cargo: l.cargo ?? 0 };
     this.inv = s.inv.filter((id) => id in ITEMS);
     this.fuel = s.fuel;
-    this.hull = s.hull;
-    this.x = s.x;
-    this.y = s.y;
+    this.hull = Math.max(1, s.hull);
+    this.col = Math.floor(s.x + 0.5);
+    this.row = Math.floor(s.y + 0.5);
+    if (this.world.solid(this.col, this.row)) this.toSpawn();
   }
 
   toSave(): SaveData {
     return {
       v: 1, seed: this.world.seed, money: this.money, levels: { ...this.levels }, inv: [...this.inv],
-      fuel: this.fuel, hull: this.hull, x: this.x, y: this.y, world: toBase64(this.world.tiles),
+      fuel: this.fuel, hull: this.hull, x: this.col, y: this.row, world: toBase64(this.world.tiles),
     };
   }
 
   private toSpawn() {
-    this.x = SPAWN_X;
-    this.y = SURF - CART.h;
-    this.vx = this.vy = 0;
+    this.col = SPAWN_COL;
+    this.row = SURF - 1;
+    this.move = null;
     this.dig = null;
-    this.drillDown = false;
+    this.dir = "right";
+    this.fallSpeed = 0;
   }
 
+  /** Centre of the tank in tiles, including the part of a move already done. */
+  get cx() { return this.col + 0.5 + (this.move ? this.move.dc * this.move.p : 0); }
+  get cy() { return this.row + 0.5 + (this.move ? this.move.dr * this.move.p : 0); }
   get tank() { return TANK_LITERS[this.levels.tank]; }
   get cargoCap() { return CARGO_SLOTS[this.levels.cargo]; }
-  get underground() { return this.y + CART.h > SURF + 0.05; }
-  get depth() { return Math.max(0, Math.floor(this.y + CART.h - SURF)); }
-  get layer() { return layerOf(Math.floor(this.y + CART.h - 0.01)); }
+  get underground() { return this.cy > SURF; }
+  get depth() { return Math.max(0, Math.floor(this.cy - SURF + 0.5)); }
+  get layer() { return layerOf(Math.floor(this.cy)); }
   /** Hull points lost per second at the current depth. */
   get wearRate() { return HULL.wearBase * Math.pow(HULL.layerMult, this.layer) * ARMOR_WEAR[this.levels.armor]; }
 
-  /** The shop the cart is parked in front of, if any. */
+  /** The shop the tank is parked in front of, if any. */
   building(): Building | null {
-    if (this.underground || !this.grounded) return null;
-    const cx = this.x + CART.w / 2;
-    return BUILDINGS.find((b) => cx >= b.c0 && cx <= b.c1 + 1) ?? null;
+    if (this.move || this.row !== SURF - 1) return null;
+    return BUILDINGS.find((b) => this.col >= b.c0 && this.col <= b.c1) ?? null;
   }
 
   // ---------------------------------------------------------------- simulation
@@ -114,23 +123,18 @@ export class Game {
     const under = this.underground;
     // fuel only runs out underground; on the surface you can always drive to the pump
     const powered = !this.stranded && (!under || this.fuel > 0);
-    this.thrusting = false;
-    if (this.dig) this.updateDig(dt, inp, powered, under);
-    if (!this.dig) this.updateDrive(dt, inp, powered, under);
+    if (!this.stranded) {
+      if (this.move) this.updateMove(dt, under);
+      else if (this.dig) this.updateDig(dt, inp, powered, under);
+      if (!this.move && !this.dig) this.decide(inp, powered);
+    }
 
     if (under && !this.stranded) {
-      this.hull -= this.wearRate * dt;
+      this.hull = Math.max(0, this.hull - this.wearRate * dt);
       if (this.fuel <= 0) {
         this.fuel = 0;
         this.outTimer += dt;
       } else this.outTimer = 0;
-      if (this.hull <= 0 || this.outTimer > 0.8) {
-        this.stranded = true;
-        this.hull = Math.max(0, this.hull);
-        this.vx = 0;
-        this.dig = null;
-        this.onStranded(this.hull <= 0 ? "hull" : "fuel");
-      }
       if (!this.warned.fuel && this.fuel < this.tank * 0.2) {
         this.warned.fuel = true;
         this.onToast("Fuel low! Head back up.", "warn");
@@ -143,11 +147,17 @@ export class Game {
       this.warned.fuel = this.fuel < this.tank * 0.2;
       this.warned.hull = this.hull < 30;
     }
+    if (!this.stranded && (this.hull <= 0 || this.outTimer > 0.8)) {
+      this.stranded = true;
+      this.dig = null;
+      if (this.hull <= 0) this.explode();
+      this.onStranded(this.hull <= 0 ? "hull" : "fuel");
+    }
 
     this.shake = Math.max(0, this.shake - dt * 4);
     for (const p of this.particles) {
       p.life -= dt;
-      p.vy += 18 * dt;
+      p.vy += 18 * p.grav * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
     }
@@ -159,11 +169,61 @@ export class Game {
     this.floaters = this.floaters.filter((f) => f.life > 0);
   }
 
+  /** Can the tank go up from where it is? It climbs along a wall, or drills into the rock above. */
+  private canClimb(): boolean {
+    if (this.row < SURF) return false; // on the surface there is no "up"
+    const above = this.world.get(this.col, this.row - 1);
+    if (above !== AIR) return diggable(above);
+    return this.world.solid(this.col - 1, this.row) || this.world.solid(this.col + 1, this.row);
+  }
+
+  /** Standing still on a tile: fall, or start the next move or dig. */
+  private decide(inp: Input, powered: boolean) {
+    const climbing = inp.up && powered && this.canClimb();
+    if (this.world.get(this.col, this.row + 1) === AIR && !climbing) {
+      if (this.fallSpeed === 0) this.fallSpeed = PHYS.fallStart;
+      this.move = { dc: 0, dr: 1, p: 0, fall: true };
+      return;
+    }
+    this.fallSpeed = 0;
+    const d = inp.dir;
+    if (!powered || !d) return;
+    if (d === "up" && !this.canClimb()) return;
+    this.dir = d;
+    if (d === "left" || d === "right") this.lastSide = d;
+    const [dc, dr] = DIRS[d];
+    const t = this.world.get(this.col + dc, this.row + dr);
+    if (t === AIR) this.move = { dc, dr, p: 0, fall: false };
+    else if (diggable(t)) this.dig = { c: this.col + dc, r: this.row + dr, dir: d };
+  }
+
+  private updateMove(dt: number, under: boolean) {
+    const m = this.move!;
+    let speed: number;
+    if (m.fall) {
+      this.fallSpeed = Math.min(PHYS.maxFall, this.fallSpeed + PHYS.gravity * dt);
+      speed = this.fallSpeed;
+    } else {
+      speed = m.dr < 0 ? PHYS.climb : PHYS.speed;
+      this.track += speed * dt;
+      this.spin += dt * 1.5;
+      if (under) this.fuel -= (m.dr < 0 ? FUEL.climb : FUEL.drive) * dt;
+      if (Math.random() < dt * 8) this.smoke();
+    }
+    m.p += speed * dt;
+    if (m.p >= 1) {
+      this.col += m.dc;
+      this.row += m.dr;
+      this.move = null;
+      // back on the surface after climbing: level out again
+      if (this.row === SURF - 1 && this.dir === "up") this.dir = this.lastSide;
+    }
+  }
+
   private updateDig(dt: number, inp: Input, powered: boolean, under: boolean) {
     const d = this.dig!;
-    const held = d.dir === "down" ? inp.down : d.dir === "right" ? inp.right : inp.left;
     const t = this.world.get(d.c, d.r);
-    if (!held || !powered || !diggable(t)) {
+    if (inp.dir !== d.dir || !powered || !diggable(t)) {
       this.dig = null;
       return;
     }
@@ -172,9 +232,9 @@ export class Game {
     this.spin += dt * 6;
     this.shake = 1;
     if (under) this.fuel -= FUEL.dig * dt;
+    const [dc, dr] = DIRS[d.dir];
     // debris flies from the spot where the drill touches the block
-    const hx = d.dir === "down" ? d.c + 0.5 : d.dir === "right" ? d.c + 0.05 : d.c + 0.95;
-    const hy = d.dir === "down" ? d.r + 0.05 : d.r + 0.5;
+    const hx = this.col + 0.5 + dc * 0.55, hy = this.row + 0.5 + dr * 0.55;
     if (Math.random() < dt * 25) this.debris(hx, hy, t, d.r, 1);
     if (p >= 1) {
       this.cracks.delete(key);
@@ -182,99 +242,27 @@ export class Game {
       this.debris(d.c + 0.5, d.r + 0.5, t, d.r, 10);
       this.collect(itemOf(t), d.c + 0.5, d.r + 0.3);
       this.dig = null;
+      this.move = { dc, dr, p: 0, fall: false }; // drive into the hole
     } else this.cracks.set(key, p);
   }
 
-  private updateDrive(dt: number, inp: Input, powered: boolean, under: boolean) {
-    const ax = powered ? (inp.right ? 1 : 0) - (inp.left ? 1 : 0) : 0;
-    if (ax) {
-      // turning around brakes harder than coasting
-      if (Math.sign(this.vx) === -ax) this.vx += ax * PHYS.friction * dt;
-      this.vx += ax * PHYS.accel * dt;
-      this.facing = ax > 0 ? 1 : -1;
-      this.drillDown = false;
-    } else {
-      const f = (this.grounded ? PHYS.friction : PHYS.airFriction) * dt;
-      this.vx = Math.abs(this.vx) <= f ? 0 : this.vx - Math.sign(this.vx) * f;
-    }
-    this.vx = clamp(this.vx, -PHYS.maxSpeed, PHYS.maxSpeed);
-    this.thrusting = inp.up && powered;
-    this.vy += PHYS.gravity * dt;
-    if (this.thrusting) this.vy -= PHYS.thrust * dt;
-    this.vy = clamp(this.vy, -PHYS.maxRise, PHYS.maxFall);
+  private smoke() {
+    const [dc, dr] = DIRS[this.dir];
+    this.particles.push({
+      x: this.cx - dc * 0.45, y: this.cy - dr * 0.45 - 0.2, vx: (Math.random() - 0.5) * 0.4, vy: -0.6 - Math.random() * 0.4,
+      life: 0.7, max: 0.7, color: "#8c8f96", size: 0.06 + Math.random() * 0.05, grav: 0,
+    });
+  }
 
-    // move one axis at a time and push back out of any tile we ran into
-    this.x += this.vx * dt;
-    if (this.hits()) {
-      this.x = this.vx > 0 ? Math.floor(this.x + CART.w - EPS) - CART.w : Math.floor(this.x) + 1;
-      this.vx = 0;
-    }
-    const fall = this.vy;
-    this.y += this.vy * dt;
-    this.grounded = false;
-    if (this.hits()) {
-      if (this.vy > 0) {
-        this.y = Math.floor(this.y + CART.h - EPS) - CART.h;
-        this.grounded = true;
-        if (fall > HULL.fallSafe) this.hardLanding(fall);
-      } else this.y = Math.floor(this.y) + 1;
-      this.vy = 0;
-    }
-    this.wheel += (this.vx * dt) / 0.1;
-
-    if (under) {
-      if (ax) this.fuel -= FUEL.drive * dt;
-      if (this.thrusting) this.fuel -= FUEL.thrust * dt;
-    }
-    if (this.thrusting && Math.random() < dt * 40) {
+  private explode() {
+    for (let i = 0; i < 40; i++) {
+      const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 5;
       this.particles.push({
-        x: this.x + CART.w / 2 - this.facing * 0.18, y: this.y + CART.h, vx: (Math.random() - 0.5) * 1.2, vy: 3 + Math.random() * 2,
-        life: 0.3, max: 0.3, color: Math.random() < 0.5 ? "#ffb02e" : "#ffe07a", size: 0.07,
+        x: this.cx, y: this.cy, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 2,
+        life: 0.6 + Math.random() * 0.6, max: 1.2, color: ["#ff8a1e", "#ffd21f", "#5a5d66", "#2a2d35"][i % 4], size: 0.08 + Math.random() * 0.1, grav: 1,
       });
     }
-    if (this.grounded && powered) this.tryDig(inp, ax);
-  }
-
-  private hits(): boolean {
-    const c0 = Math.floor(this.x), c1 = Math.floor(this.x + CART.w - EPS);
-    const r0 = Math.floor(this.y), r1 = Math.floor(this.y + CART.h - EPS);
-    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (this.world.solid(c, r)) return true;
-    return false;
-  }
-
-  private tryDig(inp: Input, ax: number) {
-    const floorRow = Math.round(this.y + CART.h);
-    if (inp.down) {
-      const c = Math.floor(this.x + CART.w / 2);
-      if (diggable(this.world.get(c, floorRow))) {
-        this.x = c + (1 - CART.w) / 2; // line up with the shaft
-        this.vx = 0;
-        this.drillDown = true;
-        this.dig = { c, r: floorRow, dir: "down" };
-      }
-      return;
-    }
-    if (ax) {
-      const r = floorRow - 1;
-      const c = ax > 0 ? Math.floor(this.x + CART.w + 0.05) : Math.floor(this.x - 0.05);
-      const gap = ax > 0 ? c - (this.x + CART.w) : this.x - (c + 1);
-      if (gap < 0.06 && diggable(this.world.get(c, r))) {
-        this.vx = 0;
-        this.dig = { c, r, dir: ax > 0 ? "right" : "left" };
-      }
-    }
-  }
-
-  private hardLanding(speed: number) {
-    const dmg = (speed - HULL.fallSafe) * HULL.fallDamage * ARMOR_WEAR[this.levels.armor];
-    this.hull -= dmg;
-    if (dmg >= 3) this.onToast(`Hard landing! −${Math.round(dmg)} hull`, "warn");
-    for (let i = 0; i < 8; i++) {
-      this.particles.push({
-        x: this.x + Math.random() * CART.w, y: this.y + CART.h, vx: (Math.random() - 0.5) * 3, vy: -Math.random() * 2,
-        life: 0.5, max: 0.5, color: "#9c8c78", size: 0.06,
-      });
-    }
+    this.shake = 3;
   }
 
   private debris(x: number, y: number, tile: number, row: number, n: number) {
@@ -284,7 +272,7 @@ export class Game {
       const id = item && ITEMS[item].kind !== "rock" && Math.random() < 0.5 ? item : rock ?? item;
       this.particles.push({
         x, y, vx: (Math.random() - 0.5) * 4, vy: -Math.random() * 4,
-        life: 0.4 + Math.random() * 0.4, max: 0.8, color: id ? ITEMS[id].color : "#777", size: 0.05 + Math.random() * 0.06,
+        life: 0.4 + Math.random() * 0.4, max: 0.8, color: id ? ITEMS[id].color : "#777", size: 0.05 + Math.random() * 0.06, grav: 1,
       });
     }
   }
@@ -305,7 +293,7 @@ export class Game {
 
   // ---------------------------------------------------------------- cargo & shops
 
-  /** Items in the cart grouped by type, cheapest first. */
+  /** Items in the tank grouped by type, cheapest first. */
   counts(): [ItemId, number][] {
     const m = new Map<ItemId, number>();
     for (const id of this.inv) m.set(id, (m.get(id) ?? 0) + 1);
@@ -371,12 +359,21 @@ export class Game {
 
   towFee() { return Math.min(Math.floor(this.money), Math.round(25 + this.depth * 0.6)); }
 
-  /** Rescue after running dry or breaking down: you lose your cargo and pay a fee. */
+  /** Out of fuel: a tow truck pulls you to the garage. You lose your cargo and pay a fee. */
   tow() {
     this.money -= this.towFee();
     this.inv = [];
     this.fuel = Math.max(this.fuel, this.tank * 0.3);
-    this.hull = Math.max(this.hull, 30);
+    this.stranded = false;
+    this.outTimer = 0;
+    this.toSpawn();
+  }
+
+  /** Destroyed: you respawn at the garage with a patched-up hull, but the cargo is gone. */
+  respawn() {
+    this.inv = [];
+    this.hull = HULL.max;
+    this.fuel = Math.max(this.fuel, this.tank * 0.3);
     this.stranded = false;
     this.outTimer = 0;
     this.toSpawn();

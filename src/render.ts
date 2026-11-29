@@ -1,13 +1,13 @@
 // Draws the world, the shops, the cart, particles and the underground darkness.
-import { CART } from "./config";
-import { drawCart } from "./cart";
-import type { Game } from "./game";
+import { drawTank } from "./tank";
+import { DIRS, type Dir, type Game } from "./game";
 import { ITEMS } from "./items";
 import { crackTex, grassTex, materialTex, oreTex, wallTex } from "./textures";
 import { AIR, BUILDINGS, DIRT, H, ORE0, SURF, W, materialAt, type Building } from "./world";
 import { clamp } from "./util";
 
 const variant = (c: number, r: number) => ((Math.imul(c, 73856093) ^ Math.imul(r, 19349663)) >>> 0) & 3;
+const ANGLE: Record<Dir, number> = { right: 0, down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 };
 
 export class Renderer {
   private g: CanvasRenderingContext2D;
@@ -20,6 +20,7 @@ export class Renderer {
   private camX = 0;
   private camY = 0;
   private camReady = false;
+  private angle = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.g = canvas.getContext("2d")!;
@@ -45,8 +46,8 @@ export class Renderer {
   draw(game: Game, dt: number) {
     const { g, ts, w, h } = this;
     // camera follows the cart smoothly, clamped to the world
-    const tx = clamp((game.x + CART.w / 2) * ts - w / 2, 0, Math.max(0, W * ts - w));
-    const ty = clamp((game.y + CART.h / 2) * ts - h / 2, -2 * ts, H * ts - h);
+    const tx = clamp(game.cx * ts - w / 2, 0, Math.max(0, W * ts - w));
+    const ty = clamp(game.cy * ts - h / 2, -2 * ts, H * ts - h);
     const k = this.camReady ? 1 - Math.exp(-dt * 9) : 1;
     this.camX += (tx - this.camX) * k;
     this.camY += (ty - this.camY) * k;
@@ -69,14 +70,23 @@ export class Renderer {
     g.globalAlpha = 1;
 
     const shake = game.shake * 1.5;
-    const cx = (game.x + CART.w / 2) * ts - camX + (Math.random() - 0.5) * shake;
-    const cy = (game.y + CART.h / 2) * ts - camY + (Math.random() - 0.5) * shake;
-    const colors = game.inv.slice(-9).map((id) => ITEMS[id].color);
-    drawCart(g, cx, cy, ts, {
-      ...game.levels, facing: game.facing, drillDown: game.drillDown, spin: game.spin, wheel: game.wheel,
-      thrust: game.thrusting, fill: game.inv.length / game.cargoCap, fillColors: colors,
-      fuel: game.fuel / game.tank, t: game.time,
-    });
+    const cx = game.cx * ts - camX + (Math.random() - 0.5) * shake;
+    const cy = game.cy * ts - camY + (Math.random() - 0.5) * shake;
+    // turn smoothly towards the new direction; turning around left/right is an instant flip
+    const target = ANGLE[game.dir];
+    let diff = Math.atan2(Math.sin(target - this.angle), Math.cos(target - this.angle));
+    if (Math.abs(Math.abs(diff) - Math.PI) < 0.01 && Math.abs(Math.sin(this.angle)) < 0.01) {
+      this.angle = target;
+      diff = 0;
+    }
+    this.angle += diff * (1 - Math.exp(-dt * 16));
+    if (!game.stranded || game.hull > 0) {
+      drawTank(g, cx, cy, ts, {
+        ...game.levels, angle: this.angle, spin: game.spin, track: game.track,
+        fill: game.inv.length / game.cargoCap, fillColors: game.inv.slice(-6).map((id) => ITEMS[id].color),
+        fuel: game.fuel / game.tank,
+      });
+    }
 
     this.darkness(game, camY, cx, cy);
 
@@ -284,8 +294,8 @@ export class Renderer {
       dg.fillRect(x - r, y - r, r * 2, r * 2);
     };
     light(cx, cy, ts * 2.6, 1);
-    const ahead = game.drillDown ? [0, 1.3] : [game.facing * 1.6, 0];
-    light(cx + ahead[0] * ts, cy + ahead[1] * ts, ts * 4.8, 0.95);
+    const [ax, ay] = DIRS[game.dir];
+    light(cx + ax * 1.6 * ts, cy + ay * 1.6 * ts, ts * 4.8, 0.95);
     this.g.drawImage(this.dark, 0, 0, w, h);
   }
 }

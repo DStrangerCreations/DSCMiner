@@ -56,7 +56,8 @@ export const BUILDINGS: Building[] = [
   { key: "market", name: "Ore Market", c0: 12, c1: 17 },
   { key: "garage", name: "Garage", c0: 21, c1: 28 },
 ];
-export const SPAWN_X = 33.08;
+/** You start, and respawn, in front of the garage door. */
+export const SPAWN_COL = 24;
 
 interface Vein { tile: number; from: number; to: number; per100: number; size: [number, number]; into: number[] }
 const ROCK = [DIRT, STONE, GRANITE, BASALT];

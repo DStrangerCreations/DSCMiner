@@ -1,6 +1,6 @@
 // HUD and the panels (garage, market, fuel station, inventory, rescue, menu) as plain DOM.
 import { FUEL, HULL, MAX_LEVEL, TIER_COLORS, TIER_NAMES, UPGRADES, upgradePrice, type UpgradeKey } from "./config";
-import { drawCart } from "./cart";
+import { drawTank } from "./tank";
 import type { Game, Tone } from "./game";
 import { ITEMS, type ItemId } from "./items";
 import { itemIcon } from "./textures";
@@ -31,7 +31,7 @@ export class UI {
         <div class="meter hull"><span class="lbl">Hull</span><div class="track"><i data-h="hullbar"></i></div><em data-h="hull"></em></div>
         <div class="line"><span class="lbl">Cargo</span><b data-h="cargo"></b><span class="layer" data-h="value"></span></div>
       </div>
-      <div class="keys"><kbd>WASD</kbd> drive &amp; fly · <kbd>S</kbd> dig down · <kbd>I</kbd> inventory · <kbd>E</kbd> shop · <kbd>Esc</kbd> menu</div>
+      <div class="keys"><kbd>WASD</kbd> drive &amp; drill · <kbd>I</kbd> inventory · <kbd>E</kbd> shop · <kbd>Esc</kbd> menu</div>
       <div class="prompt" hidden></div>
       <div class="toasts"></div>
       <div class="overlay" hidden><div class="panel" role="dialog" aria-modal="true"></div></div>`;
@@ -108,8 +108,8 @@ export class UI {
     set("layer", g.underground ? LAYER_NAMES[g.layer] : "Surface");
     set("fuel", `${g.fuel.toFixed(1)} / ${g.tank} L`);
     set("fuelbar", `${(g.fuel / g.tank) * 100}%`, "width");
-    set("hull", `${Math.ceil(g.hull)}%`);
-    set("hullbar", `${(g.hull / HULL.max) * 100}%`, "width");
+    set("hull", `${Math.max(0, Math.ceil(g.hull))}%`);
+    set("hullbar", `${Math.max(0, g.hull / HULL.max) * 100}%`, "width");
     set("cargo", `${g.inv.length} / ${g.cargoCap}`);
     set("value", g.inv.length ? `worth ${money(g.cargoValue())}` : "");
     this.hud.classList.toggle("low-fuel", g.fuel < g.tank * 0.2);
@@ -136,7 +136,7 @@ export class UI {
       case "market": html = head("Ore Market") + this.market(); break;
       case "fuel": html = head("Fuel Station") + this.fuel(); break;
       case "inventory": html = head("Inventory") + this.inventory(); break;
-      case "rescue": html = head(this.rescueWhy === "fuel" ? "Out of fuel!" : "Your cart broke down!", false) + this.rescue(); break;
+      case "rescue": html = head(this.rescueWhy === "fuel" ? "Out of fuel!" : "Your tank was destroyed!", false) + this.rescue(); break;
       case "menu": html = head("Paused") + this.menu(); break;
       case "intro": html = this.intro(); break;
     }
@@ -170,7 +170,7 @@ export class UI {
     const cost = g.repairCost();
     const repair = `<div class="card repair">
         <div class="card-top"><h3>Repair</h3><span class="tier" style="--c:${g.hull < 30 ? "#ff4d4d" : "#4caf50"}">Hull ${Math.ceil(g.hull)}%</span></div>
-        <p>Underground your cart slowly wears down, faster the deeper you go. Armor slows it down.</p>
+        <p>Underground your tank slowly wears down, faster the deeper you go. At 0% it is destroyed. Armor slows the wear.</p>
         <button class="primary" data-act="repair" ${cost === 0 || g.money <= 0 ? "disabled" : ""}>
           ${cost === 0 ? "Fully repaired" : g.money >= cost ? `Repair · ${money(cost)}` : `Repair what you can afford · ${money(g.money)}`}</button>
       </div>`;
@@ -188,17 +188,17 @@ export class UI {
     g.fillStyle = "#1a1f2e";
     g.fillRect(0, h - 34, w, 34);
     const game = this.game;
-    drawCart(g, w / 2 + 6, h / 2 + 4, 230, {
-      ...game.levels, facing: 1, drillDown: false, spin: 0.3, wheel: 0.4, thrust: false,
-      fill: game.inv.length / game.cargoCap, fillColors: game.inv.slice(-9).map((id) => ITEMS[id].color),
-      fuel: game.fuel / game.tank, t: 0,
+    drawTank(g, w / 2 - 14, h / 2 + 2, 210, {
+      ...game.levels, angle: 0, spin: 0.3, track: 0,
+      fill: game.inv.length / game.cargoCap, fillColors: game.inv.slice(-6).map((id) => ITEMS[id].color),
+      fuel: game.fuel / game.tank,
     });
   }
 
   private rows(action: "sell" | "drop"): string {
     const g = this.game;
     const counts = g.counts();
-    if (!counts.length) return `<p class="empty">Your cart is empty. Go dig something up!</p>`;
+    if (!counts.length) return `<p class="empty">Your tank is empty. Go dig something up!</p>`;
     return `<table class="items"><tbody>${counts.map(([id, n]) => {
       const def = ITEMS[id];
       const buttons = action === "sell"
@@ -241,19 +241,19 @@ export class UI {
 
   private rescue(): string {
     const g = this.game;
-    const why = this.rescueWhy === "fuel"
-      ? "Your tank is empty and the cart won't move."
-      : "The cart is too damaged to keep going.";
-    return `<p class="lead">${why} A tow truck can pull you back to the surface, but your cargo is lost on the way up.</p>
+    if (this.rescueWhy === "hull")
+      return `<p class="lead">Your hull hit 0% and the tank blew up. Everything in your cargo is lost. You get a new hull at the garage.</p>
+      <div class="foot"><button class="primary danger" data-act="respawn">Respawn at the garage</button></div>`;
+    return `<p class="lead">The fuel drums are empty and the tank won't move. A tow truck can pull you back to the garage, but your cargo is lost on the way up.</p>
       <div class="foot"><button class="primary danger" data-act="tow">Call the tow truck · ${money(g.towFee())}</button></div>`;
   }
 
   private menu(): string {
     return `<ul class="help">
-        <li><kbd>A</kbd> <kbd>D</kbd> drive left and right, and drill sideways into a wall</li>
-        <li><kbd>S</kbd> drill down · <kbd>W</kbd> fly up with the boosters</li>
+        <li><kbd>A</kbd> <kbd>D</kbd> drive left and right · <kbd>S</kbd> go down · <kbd>W</kbd> climb up a shaft</li>
+        <li>Drive into rock to drill through it, in any direction</li>
         <li><kbd>I</kbd> open your inventory · <kbd>E</kbd> use a shop on the surface</li>
-        <li>Fuel and hull only drain underground. Deeper layers wear the cart down faster.</li>
+        <li>Fuel and hull only drain underground. Deeper layers wear the tank down faster.</li>
       </ul>
       <div class="foot"><button class="ghost" data-act="new">${this.confirmNew ? "Sure? Everything resets" : "New game"}</button>
         <button class="primary" data-act="close">Resume</button></div>`;
@@ -261,9 +261,9 @@ export class UI {
 
   private intro(): string {
     return `<div class="intro"><div class="logo">[DSC]<span>_</span> MINER</div>
-      <p class="lead">Dig deep, find ore and gems, sell them at the surface and upgrade your cart.</p>
+      <p class="lead">Dig deep, find ore and gems, sell them at the surface and upgrade your drill tank.</p>
       <ul class="help">
-        <li><kbd>WASD</kbd> drive, fly and drill · <kbd>I</kbd> inventory · <kbd>E</kbd> shop</li>
+        <li><kbd>WASD</kbd> drive and drill in any direction · <kbd>I</kbd> inventory · <kbd>E</kbd> shop</li>
         <li>Keep an eye on <b>fuel</b> and <b>hull</b>: both run down underground.</li>
         <li>Every upgrade goes Copper → Iron → Gold → Emerald → Amethyst → Cobalt.</li>
       </ul>
@@ -291,7 +291,8 @@ export class UI {
       case "sellall": this.toast(`Sold everything for ${money(g.sell())}`, "good"); break;
       case "drop1": if (id) g.drop(id, false); break;
       case "dropall": if (id) g.drop(id, true); break;
-      case "tow": g.tow(); this.close(); this.toast("Towed back to the surface. Your cargo is gone.", "warn"); this.save(); return;
+      case "tow": g.tow(); this.close(); this.toast("Towed back to the garage. Your cargo is gone.", "warn"); this.save(); return;
+      case "respawn": g.respawn(); this.close(); this.toast("New hull fitted. Back to work!", "warn"); this.save(); return;
       case "new":
         if (!this.confirmNew) { this.confirmNew = true; this.render(); return; }
         this.newGame();

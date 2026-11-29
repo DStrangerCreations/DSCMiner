@@ -1,6 +1,6 @@
 // Entry point: wires input, the fixed-step game loop, rendering, UI and saving together.
 import "./style.css";
-import { Game, type Input } from "./game";
+import { Game, type Dir } from "./game";
 import { Renderer } from "./render";
 import { UI } from "./ui";
 import { loadSave, writeSave } from "./save";
@@ -16,29 +16,30 @@ const ui = new UI(game, document.getElementById("ui")!, save, () => {
 game.onToast = (msg, tone) => ui.toast(msg, tone);
 game.onStranded = (why) => ui.open("rescue", why);
 
-const KEYS: Record<string, keyof Input> = {
+const KEYS: Record<string, Dir> = {
   w: "up", arrowup: "up", a: "left", arrowleft: "left", s: "down", arrowdown: "down", d: "right", arrowright: "right",
 };
-const held = new Set<keyof Input>();
+// held direction keys in the order they were pressed: the last one wins
+let held: Dir[] = [];
 
 addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (!e.repeat && ui.handleKey(k)) {
-    held.clear();
+    held = [];
     e.preventDefault();
     return;
   }
   const dir = KEYS[k];
   if (dir && !ui.isOpen()) {
-    held.add(dir);
+    if (!held.includes(dir)) held.push(dir);
     e.preventDefault();
   }
 });
 addEventListener("keyup", (e) => {
   const dir = KEYS[e.key.toLowerCase()];
-  if (dir) held.delete(dir);
+  if (dir) held = held.filter((d) => d !== dir);
 });
-addEventListener("blur", () => held.clear());
+addEventListener("blur", () => (held = []));
 
 // physics runs in fixed 1/120 s steps, so it behaves the same at 60 Hz and 144 Hz
 const STEP = 1 / 120;
@@ -50,7 +51,7 @@ function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (!ui.isOpen()) {
-    const input: Input = { left: held.has("left"), right: held.has("right"), up: held.has("up"), down: held.has("down") };
+    const input = { dir: held.at(-1) ?? null, up: held.includes("up") };
     acc += dt;
     while (acc >= STEP) {
       game.update(STEP, input);
