@@ -23,7 +23,7 @@ export interface SaveData {
   v: 1; seed: number; money: number; levels: Levels; slots?: (Stack | null)[]; inv?: ItemId[];
   fuel: number; hull: number; x: number; y: number; world: string;
 }
-interface Move { dc: number; dr: number; p: number; fall: boolean }
+interface Move { dc: number; dr: number; p: number }
 interface Dig { c: number; r: number; dir: Dir }
 export type Tone = "warn" | "good";
 
@@ -41,7 +41,6 @@ export class Game {
   private lastSide: Dir = "right";
   move: Move | null = null;
   dig: Dig | null = null;
-  private fallSpeed = 0;
   /** Dig progress (0-1) per tile index; cracks stay when you stop drilling. */
   cracks = new Map<number, number>();
   particles: Particle[] = [];
@@ -108,7 +107,6 @@ export class Game {
     this.move = null;
     this.dig = null;
     this.dir = "right";
-    this.fallSpeed = 0;
   }
 
   /** Centre of the tank in tiles, including the part of a move already done. */
@@ -188,18 +186,11 @@ export class Game {
     return above === AIR || diggable(above);
   }
 
-  /** Standing still on a tile: fall, or start the next move or dig. */
+  /**
+   * Standing still on a tile: start the next move or dig. There is no gravity: the tank
+   * stays exactly where you stop it, in a shaft, a wide hall or a cave.
+   */
   private decide(inp: Input, powered: boolean) {
-    const climbing = inp.up && powered && this.canClimb();
-    // the tank stays put on the surface (even over its own hole) and inside a shaft or tunnel;
-    // it only falls through open space with nothing around it, like a cave
-    const held = this.row < SURF || this.world.solid(this.col - 1, this.row) || this.world.solid(this.col + 1, this.row);
-    if (this.world.get(this.col, this.row + 1) === AIR && !held && !climbing) {
-      if (this.fallSpeed === 0) this.fallSpeed = PHYS.fallStart;
-      this.move = { dc: 0, dr: 1, p: 0, fall: true };
-      return;
-    }
-    this.fallSpeed = 0;
     const d = inp.dir;
     if (!powered || !d) return;
     if (d === "up" && !this.canClimb()) return;
@@ -207,23 +198,17 @@ export class Game {
     if (d === "left" || d === "right") this.lastSide = d;
     const [dc, dr] = DIRS[d];
     const t = this.world.get(this.col + dc, this.row + dr);
-    if (t === AIR) this.move = { dc, dr, p: 0, fall: false };
+    if (t === AIR) this.move = { dc, dr, p: 0 };
     else if (diggable(t)) this.dig = { c: this.col + dc, r: this.row + dr, dir: d };
   }
 
   private updateMove(dt: number, under: boolean) {
     const m = this.move!;
-    let speed: number;
-    if (m.fall) {
-      this.fallSpeed = Math.min(PHYS.maxFall, this.fallSpeed + PHYS.gravity * dt);
-      speed = this.fallSpeed;
-    } else {
-      speed = m.dr < 0 ? PHYS.climb : PHYS.speed;
-      this.track += speed * dt;
-      this.spin += dt * 1.5;
-      if (under) this.fuel -= (m.dr < 0 ? FUEL.climb : FUEL.drive) * dt;
-      if (Math.random() < dt * 8) this.smoke();
-    }
+    const speed = m.dr < 0 ? PHYS.climb : PHYS.speed;
+    this.track += speed * dt;
+    this.spin += dt * 1.5;
+    if (under) this.fuel -= (m.dr < 0 ? FUEL.climb : FUEL.drive) * dt;
+    if (Math.random() < dt * 8) this.smoke();
     m.p += speed * dt;
     if (m.p >= 1) {
       this.col += m.dc;
@@ -256,7 +241,7 @@ export class Game {
       this.debris(d.c + 0.5, d.r + 0.5, t, d.r, 10);
       this.collect(itemOf(t), d.c + 0.5, d.r + 0.3);
       this.dig = null;
-      this.move = { dc, dr, p: 0, fall: false }; // drive into the hole
+      this.move = { dc, dr, p: 0 }; // drive into the hole
     } else this.cracks.set(key, p);
   }
 

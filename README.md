@@ -24,7 +24,7 @@ Production build: `npm run build` (output in `dist/`).
 
 - **Fuel** only drains underground (driving, going up, drilling). Refill it at the Fuel Station.
 - **Wear:** underground your tank slowly breaks down. Every layer (40 m) it wears 1.3× faster; armor slows it down.
-  At 0% hull the tank is destroyed: your cargo is lost and you respawn at the garage. Falling does no damage.
+  At 0% hull the tank is destroyed: your cargo is lost and you respawn at the garage.
 - **Inventory (`I`):** 3 rows of 10 slots; items of the same kind stack. The Cargo Hold decides how many items you
   can carry in total (25 → 120). Drag a stack to another slot to sort, drag it out of the grid to drop all of it,
   or right-click → Drop… to drop a number of them.
@@ -32,6 +32,7 @@ Production build: `npm run build` (output in `dist/`).
   Amethyst → Cobalt. Every part changes shape and colour with each level.
 - **Out of fuel:** a tow truck brings you back to the garage; you lose your cargo and pay a fee.
 
+There is no gravity: the tank stays wherever you stop it.
 The mine is 128 tiles wide and 420 deep, with the shop platform in the middle.
 All balance numbers (prices, wear, fuel, drill speed) live in `src/config.ts`.
 

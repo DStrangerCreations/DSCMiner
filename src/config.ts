@@ -36,8 +36,8 @@ export const UPGRADES: UpgradeDef[] = [
 
 export const upgradePrice = (u: UpgradeDef, level: number) => Math.round((BASE_PRICE[level] * u.mult) / 5) * 5;
 
-/** Movement in tiles per second. The tank moves one tile at a time in four directions. */
-export const PHYS = { speed: 4, climb: 2.6, gravity: 24, fallStart: 2, maxFall: 12 };
+/** Movement in tiles per second. The tank moves one tile at a time in four directions; there is no gravity. */
+export const PHYS = { speed: 4, climb: 2.6 };
 /** Fuel use in litres per second (only underground), and the price per litre. */
 export const FUEL = { drive: 0.1, climb: 0.16, dig: 0.14, price: 3 };
 /**
