@@ -917,7 +917,7 @@ export class Renderer {
       g.beginPath();
       g.arc(x + bw - ts * 0.3, ground - ts * 1.55, ts * 0.12, Math.PI, 0);
       g.fill();
-      enamel("CONTRACTS", x + bw / 2, ground - ts * 2.25, "#f4efe2", "#5a3e24", 0.78);
+      enamel("CONTRACTS", x + bw / 2, ground - ts * 2.3, "#f4efe2", "#5a3e24", 0.6);
     } else if (b.key === "paint") {
       // a small brick shop with a giant brush over the door and a window full of paint cans
       bricks(x + ts * 0.25, ground - ts * 2.4, bw - ts * 0.5, ts * 2.4, "#9b4a3a", "#7c3a2c");
