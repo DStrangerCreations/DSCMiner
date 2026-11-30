@@ -47,6 +47,8 @@ export interface CoopState {
   signedIn: boolean;
 }
 
+const OPTION_TABS = ["display", "sound", "keyboard", "controller", "account"] as const;
+
 /** Controller button labels as they are shown on screen. */
 export const PAD_KEY = { a: `<kbd class="pb pa">A</kbd>`, b: `<kbd class="pb pbb">B</kbd>`, x: `<kbd class="pb px">X</kbd>`, y: `<kbd class="pb py">Y</kbd>`, start: `<kbd class="pb">☰</kbd>` };
 
@@ -102,6 +104,8 @@ export class UI {
   private marketTab: "buy" | "sell" | "teleports" = "sell";
   /** The tab the garage shows. */
   private garageTab: "upgrades" | "skills" = "upgrades";
+  /** The tab the options show. */
+  private optionsTab: (typeof OPTION_TABS)[number] = "display";
   /** A skill waiting for the player to choose which active skill it replaces. */
   private swapSkill: SkillId | null = null;
   /** The room code typed on the co-op screen. */
@@ -714,6 +718,7 @@ export class UI {
     const next = <T,>(order: readonly T[], cur: T) => order[(order.indexOf(cur) + step + order.length) % order.length];
     if (this.kind === "market") this.marketTab = next(["buy", "sell", "teleports"] as const, this.marketTab);
     else if (this.kind === "garage") this.garageTab = next(["upgrades", "skills"] as const, this.garageTab);
+    else if (this.kind === "options" && !this.capture) this.optionsTab = next(OPTION_TABS, this.optionsTab);
     else return;
     this.render();
   }
@@ -792,48 +797,49 @@ export class UI {
   }
 
   private options(): string {
-    const rows = ACTIONS.map((a) => `<tr><td>${a.label}</td><td>
-        <button class="bind${this.capture === a.key ? " waiting" : ""}" data-act="bind" data-a="${a.key}">
-          ${this.capture === a.key ? "Press a key…" : esc(keyLabel(keys[a.key]))}</button></td></tr>`).join("");
-    const zoom = Math.round(settings.zoom * 100), ui = Math.round(settings.ui * 100);
-    return `<h3 class="sub">Account</h3>
-      <p class="hint">Sign in to save your game in the cloud and carry on on any device. Without internet it saves on this device and uploads later.</p>
-      <div class="acc-row">${this.accountHtml()}</div>
-      <h3 class="sub">Display</h3>
-      <label class="slider"><span>Zoom</span>
-        <input type="range" min="${ZOOM.min * 100}" max="${ZOOM.max * 100}" step="${ZOOM.step * 100}" value="${zoom}" data-zoom>
-        <b data-zoom-label>${zoom}%</b></label>
-      <div class="slider"><span>Graphics</span>
-        <div class="seg"><button class="${settings.low ? "" : "on"}" data-act="gfx" data-low="0">High</button><button class="${settings.low ? "on" : ""}" data-act="gfx" data-low="1">Low</button></div>
-        <b></b></div>
-      <p class="hint">Low is for slower PCs and phones: fewer pixels and a simpler sky.</p>
-      <label class="slider"><span>UI scale</span>
-        <input type="range" min="${UI_SCALE.min * 100}" max="${UI_SCALE.max * 100}" step="${UI_SCALE.step * 100}" value="${ui}" data-ui>
-        <b data-ui-label>${ui}%</b></label>
-      <h3 class="sub">Sound</h3>
-      <label class="slider"><span>Music</span>
-        <input type="range" min="0" max="100" step="5" value="${Math.round(settings.music * 100)}" data-music>
-        <b data-music-label>${Math.round(settings.music * 100)}%</b></label>
-      <label class="slider"><span>Engine</span>
-        <input type="range" min="0" max="100" step="5" value="${Math.round(settings.engine * 100)}" data-engine>
-        <b data-engine-label>${Math.round(settings.engine * 100)}%</b></label>
-      <h3 class="sub">Controls</h3>
-      <table class="binds"><tbody>${rows}
-        <tr><td>Menu</td><td><button class="bind" disabled>Esc</button></td></tr>
-        <tr><td>Drill</td><td class="dim">Drive into rock</td></tr>
-      </tbody></table>
-      <p class="hint">Click a key to change it, then press the new key. Esc cancels. Arrow keys also drive, unless you bind them to something else.</p>
-      <h3 class="sub">Controller</h3>
-      <table class="binds pad-binds"><tbody>
-        <tr><td>Drive &amp; drill</td><td class="dim">Left stick or d-pad</td></tr>
-        <tr><td>Use</td><td>${PAD_KEY.a}</td></tr>
-        <tr><td>Open inventory</td><td>${PAD_KEY.x} <span class="dim">or View</span></td></tr>
-        <tr><td>Skill slot 1 · 2</td><td><kbd class="pb">LB</kbd> · <kbd class="pb">RB</kbd></td></tr>
-        <tr><td>Menu</td><td>${PAD_KEY.start}</td></tr>
-        <tr><td>In menus</td><td class="dim">D-pad moves · ${PAD_KEY.a} selects · ${PAD_KEY.b} back</td></tr>
-      </tbody></table>
-      <p class="hint">Any controller works (Xbox, PlayStation, Switch Pro, …). Two players on one computer: see Co-op in the menu.</p>
-      <div class="foot"><button class="ghost" data-act="resetkeys">Reset to defaults</button><button class="primary" data-act="back">Back</button></div>`;
+    const tab = this.optionsTab;
+    const names = { display: "Display", sound: "Sound", keyboard: "Keyboard", controller: "Controller", account: "Account" } as const;
+    const tabs = OPTION_TABS.map((t) => `<button class="tab${t === tab ? " on" : ""}" data-act="otab" data-tab="${t}">${names[t]}</button>`).join("");
+    const slider = (label: string, attr: string, min: number, max: number, step: number, value: number) =>
+      `<label class="slider"><span>${label}</span>
+        <input type="range" min="${min}" max="${max}" step="${step}" value="${value}" data-${attr}>
+        <b data-${attr}-label>${value}%</b></label>`;
+    let body = "";
+    if (tab === "display") {
+      body = slider("Zoom", "zoom", ZOOM.min * 100, ZOOM.max * 100, ZOOM.step * 100, Math.round(settings.zoom * 100))
+        + `<div class="slider"><span>Graphics</span>
+          <div class="seg"><button class="${settings.low ? "" : "on"}" data-act="gfx" data-low="0">High</button><button class="${settings.low ? "on" : ""}" data-act="gfx" data-low="1">Low</button></div>
+          <b></b></div>
+        <p class="hint">Low is for slower PCs and phones: fewer pixels and a simpler sky.</p>`
+        + slider("UI scale", "ui", UI_SCALE.min * 100, UI_SCALE.max * 100, UI_SCALE.step * 100, Math.round(settings.ui * 100));
+    } else if (tab === "sound") {
+      body = slider("Music", "music", 0, 100, 5, Math.round(settings.music * 100))
+        + slider("Engine", "engine", 0, 100, 5, Math.round(settings.engine * 100))
+        + `<p class="hint">Music is the background tune; Engine is your tank's motor and drill.</p>`;
+    } else if (tab === "keyboard") {
+      // two columns of keys, so this tab is as tall as the others
+      const rows = ACTIONS.map((a) => `<div class="bindrow"><span>${a.label}</span>
+          <button class="bind${this.capture === a.key ? " waiting" : ""}" data-act="bind" data-a="${a.key}">
+            ${this.capture === a.key ? "Press a key…" : esc(keyLabel(keys[a.key]))}</button></div>`).join("");
+      body = `<div class="bindgrid">${rows}<div class="bindrow"><span>Menu</span><button class="bind" disabled>Esc</button></div></div>
+        <p class="hint">Click a key to change it, then press the new key. Esc cancels. Drill by driving into rock; arrow keys also drive, unless you bind them to something else.</p>
+        <div class="row-left"><button class="ghost" data-act="resetkeys">Reset to defaults</button></div>`;
+    } else if (tab === "controller") {
+      body = `<table class="binds pad-binds"><tbody>
+          <tr><td>Drive &amp; drill</td><td class="dim">Left stick or d-pad</td></tr>
+          <tr><td>Use</td><td>${PAD_KEY.a}</td></tr>
+          <tr><td>Open inventory</td><td>${PAD_KEY.x} <span class="dim">or View</span></td></tr>
+          <tr><td>Skill slot 1 · 2</td><td><kbd class="pb">LB</kbd> · <kbd class="pb">RB</kbd></td></tr>
+          <tr><td>Menu</td><td>${PAD_KEY.start}</td></tr>
+          <tr><td>In menus</td><td class="dim">D-pad moves · ${PAD_KEY.a} selects · ${PAD_KEY.b} back · LB / RB tabs</td></tr>
+        </tbody></table>
+        <p class="hint">Any controller works (Xbox, PlayStation, Switch Pro, …). Two players on one computer: see Co-op in the menu.</p>`;
+    } else {
+      body = `<p class="hint">Sign in to save your game in the cloud and carry on on any device. Without internet it saves on this device and uploads later.</p>
+        <div class="acc-row">${this.accountHtml()}</div>`;
+    }
+    return `<nav class="tabs" role="tablist">${tabs}</nav><div class="opts">${body}</div>
+      <div class="foot"><button class="primary" data-act="back">Back</button></div>`;
   }
 
   private achievements(): string {
@@ -1146,6 +1152,7 @@ export class UI {
       case "sellall": this.toast(`Sold everything for ${money(g.sell())}`, "good"); this.save("shop"); break;
       case "tool": if (g.buyTool(btn.dataset.id as ToolId)) { this.toast(`Bought a ${ITEMS[btn.dataset.id as ItemId].name}`, "good"); this.save("shop"); } break;
       case "mtab": this.marketTab = btn.dataset.tab as "buy" | "sell" | "teleports"; break;
+      case "otab": this.optionsTab = btn.dataset.tab as (typeof OPTION_TABS)[number]; this.capture = null; break;
       case "gtab": this.garageTab = btn.dataset.tab as "upgrades" | "skills"; this.swapSkill = null; break;
       case "towcable": if (g.buyTowCable()) { this.toast("Tow cable bought: pull a stranded teammate up with Use.", "good"); this.save("shop"); } break;
       case "tpb":

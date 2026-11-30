@@ -442,3 +442,13 @@ kbd.py { background: #e8a700; color: #1a1300; }
 /* skill icons: one fixed-width box, so the names line up */
 .sicon { display: inline-block; width: 1.4em; font-style: normal; text-align: center; margin-right: 4px; }
 .slotnow span { display: inline-flex; align-items: center; }
+
+/* options in tabs: the same height for every tab, so the panel doesn't jump */
+.panel.is-options { width: min(620px, 100%); }
+.panel.is-options .tabs .tab { font-size: 13px; }
+.opts { min-height: 318px; }
+.opts .row-left { display: flex; margin-top: 6px; }
+.bindgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin-bottom: 6px; }
+.bindrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.bindrow .bind { min-width: 84px; padding: 6px 10px; }
+@media (max-width: 520px) { .bindgrid { grid-template-columns: 1fr; } }
