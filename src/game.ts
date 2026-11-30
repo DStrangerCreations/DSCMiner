@@ -1,18 +1,18 @@
 // Game state and rules: driving, digging, fuel, wear, cargo, the shops, time of day and achievements.
 // The tank moves one tile at a time in four directions and turns to face where it goes.
 import {
-  BEACONS, BEACON_REMOVE, BOOST, CONTRACT_BONUS, CRACK_HEAL, LAVA_FLOW, MAX_LED, METERS_PER_TILE, WATER, levelName, OVERDRIVE, SCANNER, SKILL_IDS, SKILL_SLOTS, type SkillId, DAY, DYNAMITE, FUEL, GAS_BLAST, HEAT, HULL, JERRYCAN_FUEL, LED, MAX_LEVEL, PHYS, REPAIR_KIT_HULL,
+  BEACONS, BEACON_REMOVE, HORN_GAP, WORM, BOOST, CONTRACT_BONUS, CRACK_HEAL, LAVA_FLOW, MAX_LED, METERS_PER_TILE, WATER, levelName, OVERDRIVE, SCANNER, SKILL_IDS, SKILL_SLOTS, type SkillId, DAY, DYNAMITE, FUEL, GAS_BLAST, HEAT, HULL, JERRYCAN_FUEL, LED, MAX_LEVEL, PHYS, REPAIR_KIT_HULL,
   MAX_SKILL_LEVEL, PRISMARINE, SKILL_UPGRADE, START_MONEY, STEPS, tierOf, TOOL_PRICE, TOW_CABLE, UPGRADES, armorWear, cargoSlots, drillPower, enginePower, heatFactor, speedBonus, tankLiters,
   upgradePrice, type Levels, type UpgradeKey,
 } from "./config";
 import { ACHIEVEMENTS, newStats, rewardOf, tiersReached, type AchievementDef, type Stats } from "./achievements";
-import { ITEMS, ITEM_ORDER, RELICS, type ItemId } from "./items";
+import { BARS, ITEMS, ITEM_ORDER, RELICS, SMELT, type ItemId } from "./items";
 import {
   AIR, BUILDINGS, CORE, DEPTH, FOSSIL, GAS, H, LAVA, LAYERS, freshTile, METEORITE, ROCKS, SUPPORT, drillNeeded, isOre, partOf, decodeDug, encodeWorld, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable,
   hardnessOf, itemOf, layerOf, materialAt,
   type Building,
 } from "./world";
-import { PAINTS, PAINT_PARTS, paintById, type PaintPart, type Paintjob } from "./paint";
+import { FREE_PAINTS, PAINTS, PAINT_PARTS, hornById, paintById, stickerById, type PaintPart, type Paintjob } from "./paint";
 
 export type Dir = "left" | "right" | "up" | "down";
 export const DIRS: Record<Dir, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
@@ -61,6 +61,10 @@ export interface SaveData {
   w?: number;
   /** Lava that flowed into tunnels, like `dug`. */
   lava?: string;
+  /** Stickers and horns bought (shared), and player 1's sticker and horn. */
+  stickers?: string[]; horns?: string[]; sticker?: string | null; horn?: string;
+  /** The Magma Worm was beaten. */
+  worm?: boolean;
 }
 /** One tank as it is saved. */
 /** A market contract: deliver `n` of `item` until the end of day `until` for `reward`. */
@@ -69,12 +73,13 @@ export interface Contract { item: ItemId; n: number; reward: number; until: numb
 const ORE_FROM: Partial<Record<ItemId, number>> = {
   coal: 2, copper: 16, iron: 90, silver: 180, gold: 320, cobalt: 520, emerald: 240, amethyst: 380, sapphire: 500, ruby: 660, diamond: 800,
   sunstone: CORE,
+  copperbar: 16, ironbar: 90, silverbar: 180, goldbar: 320, cobaltbar: 520,
 };
 export const MAX_CONTRACTS = 3;
 /** An old miner's buried crate: at most this much money and this many items, of ore no better than gold. */
 export const CRATE = { money: 200, items: 3, best: "gold" as ItemId };
 
-export interface TankSave { x: number; y: number; fuel: number; hull: number; slots: (Stack | null)[]; paint: Paintjob; skills?: (SkillId | null)[] }
+export interface TankSave { x: number; y: number; fuel: number; hull: number; slots: (Stack | null)[]; paint: Paintjob; skills?: (SkillId | null)[]; sticker?: string | null; horn?: string }
 export interface Move { dc: number; dr: number; p: number }
 export interface Dig { c: number; r: number; dir: Dir }
 export type Tone = "warn" | "good";
@@ -92,6 +97,11 @@ export class Tank {
   hull = HULL.max;
   slots: (Stack | null)[] = emptySlots();
   paint: Paintjob = {};
+  /** A sticker on the hull, and the horn this tank has. */
+  sticker: string | null = null;
+  horn = "classic";
+  /** When the horn last sounded (game time), so it can't be spammed. */
+  hornAt = -10;
   stranded = false;
   outTimer = 0;
   warned = { fuel: false, hull: false, full: -10, heat: false, gas: -60, lava: -60, hard: -10 };
@@ -191,6 +201,16 @@ export class Game {
   private contractDay = 0;
   /** Colours unlocked at the paint shop (shared); each tank has its own paint job. */
   paints: string[] = [];
+  /** Stickers and horns bought (shared); each tank shows its own. */
+  stickers: string[] = [];
+  horns: string[] = ["classic"];
+  /** The Magma Worm was beaten (it doesn't come back, and you carry the title Wormslayer). */
+  wormBeaten = false;
+  /** The Magma Worm while it's out: its body (head first), health and timers. Not saved: it comes back. */
+  worm: { segs: [number, number][]; hp: number; step: number; spit: number; bite: number; hurt: number; target: number } | null = null;
+  /** Its health between dives, and seconds until it shows up (again). */
+  private wormHp: number = WORM.hp;
+  private wormTimer: number = WORM.every;
   private achieveTimer = 0;
 
   onToast: (msg: string, tone?: Tone, player?: number) => void = () => {};
@@ -199,6 +219,8 @@ export class Game {
   onAchievement: (a: AchievementDef, tier: number, reward: number) => void = () => {};
   /** A find: a fossil or relic dug out, or a crate opened (a little ping for that player). */
   onPing: (kind: "relic" | "crate", player: number) => void = () => {};
+  /** A tank sounded its horn. */
+  onHorn: (horn: string, player: number) => void = () => {};
 
   constructor(save?: SaveData | null) {
     if (save) this.load(save);
@@ -217,6 +239,8 @@ export class Game {
   get hull() { return this.t.hull; } set hull(v) { this.t.hull = v; }
   get slots() { return this.t.slots; } set slots(v) { this.t.slots = v; }
   get paint() { return this.t.paint; } set paint(v) { this.t.paint = v; }
+  get sticker() { return this.t.sticker; } set sticker(v) { this.t.sticker = v; }
+  get horn() { return this.t.horn; } set horn(v) { this.t.horn = v; }
   get stranded() { return this.t.stranded; } set stranded(v) { this.t.stranded = v; }
   private get outTimer() { return this.t.outTimer; } private set outTimer(v) { this.t.outTimer = v; }
   private get warned() { return this.t.warned; }
@@ -299,7 +323,12 @@ export class Game {
     this.crates = [];
     this.contracts = [];
     this.contractDay = 0;
-    this.paints = PAINTS.filter((p) => p.price === 0).map((p) => p.id);
+    this.paints = [...FREE_PAINTS];
+    this.stickers = [];
+    this.horns = ["classic"];
+    this.wormBeaten = false;
+    this.worm = null;
+    this.wormHp = WORM.hp;
     this.cracks.clear();
     this.players.forEach((_, i) => this.as(i, () => this.toSpawn(i ? SPAWN_COL - 2 : SPAWN_COL)));
   }
@@ -323,13 +352,15 @@ export class Game {
 
   /** One tank as it goes in the save. */
   private tankSave(t: Tank): TankSave {
-    return { x: t.col, y: t.row, fuel: t.fuel, hull: t.hull, slots: t.slots.map((st) => (st ? { ...st } : null)), paint: { ...t.paint }, skills: [...t.skills] };
+    return { x: t.col, y: t.row, fuel: t.fuel, hull: t.hull, slots: t.slots.map((st) => (st ? { ...st } : null)), paint: { ...t.paint }, skills: [...t.skills], sticker: t.sticker, horn: t.horn };
   }
 
   /** Puts a saved tank into the current tank, checking every value. */
   private applyTankSave(s: TankSave) {
     this.slots = okSlots(s.slots);
     this.paint = okPaint(s.paint);
+    this.sticker = typeof s.sticker === "string" && stickerById(s.sticker) ? s.sticker : null;
+    this.horn = typeof s.horn === "string" && hornById(s.horn) ? s.horn : "classic";
     this.loadSkills(s.skills);
     this.fuel = num(s.fuel, 0, this.tank, this.tank);
     this.hull = num(s.hull, 1, HULL.max, HULL.max);
@@ -348,7 +379,7 @@ export class Game {
     const t = this.players[i];
     return {
       col: t.col, row: t.row, dir: t.dir, move: t.move, dig: t.dig, fuel: t.fuel, hull: t.hull, slots: t.slots,
-      paint: t.paint, stranded: t.stranded, boostTime: t.boostTime, boostCooldown: t.boostCooldown, towedBy: t.towedBy,
+      paint: t.paint, sticker: t.sticker, horn: t.horn, stranded: t.stranded, boostTime: t.boostTime, boostCooldown: t.boostCooldown, towedBy: t.towedBy,
       scanTime: t.scanTime, scanCooldown: t.scanCooldown, overTime: t.overTime, overCooldown: t.overCooldown, waterCooldown: t.waterCooldown, skills: t.skills,
     };
   }
@@ -375,6 +406,8 @@ export class Game {
     t.hull = num(d.hull, 0, HULL.max, t.hull);
     t.slots = okSlots(d.slots);
     t.paint = okPaint(d.paint);
+    t.sticker = typeof d.sticker === "string" && stickerById(d.sticker) ? d.sticker : null;
+    if (typeof d.horn === "string" && hornById(d.horn)) t.horn = d.horn;
     t.stranded = !!d.stranded;
     t.towedBy = d.towedBy === 0 || d.towedBy === 1 ? d.towedBy : null;
     t.boostTime = num(d.boostTime, 0, 60, 0);
@@ -429,8 +462,14 @@ export class Game {
     this.crates = sameSize ? okCrates(s.crates) : [];
     this.contracts = okContracts(s.contracts);
     this.contractDay = Number.isInteger(s.contractDay) ? s.contractDay! : 0;
-    this.paints = [...new Set([...(Array.isArray(s.paints) ? s.paints : []), ...PAINTS.filter((p) => p.price === 0).map((p) => p.id)])]
-      .filter((id) => paintById(id));
+    this.paints = [...new Set([...(Array.isArray(s.paints) ? s.paints : []), ...FREE_PAINTS])].filter((id) => paintById(id));
+    this.stickers = okList(s.stickers, (id) => !!stickerById(id));
+    this.horns = [...new Set(["classic", ...okList(s.horns, (id) => !!hornById(id))])];
+    this.wormBeaten = !!s.worm;
+    this.worm = null;
+    this.wormHp = WORM.hp;
+    this.sticker = typeof s.sticker === "string" && this.stickers.includes(s.sticker) ? s.sticker : null;
+    this.horn = typeof s.horn === "string" && this.horns.includes(s.horn) ? s.horn : "classic";
     this.paint = okPaint(s.paint);
     this.loadSkills(s.skills);
     this.mateSave = sameSize && s.mate && typeof s.mate === "object" ? s.mate : null;
@@ -453,6 +492,7 @@ export class Game {
       checkpoints: { ...this.checkpoints },
       crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: copy(c.slots), ...(c.money ? { money: c.money } : {}) })),
       paint: { ...p1.paint }, paints: [...this.paints], skills: [...p1.skills],
+      stickers: [...this.stickers], horns: [...this.horns], sticker: p1.sticker, horn: p1.horn, worm: this.wormBeaten,
       contracts: this.contracts.map((c) => ({ ...c })), contractDay: this.contractDay, prestige: this.prestige, savedAt: Date.now(),
       ...(mate ? { mate } : {}),
     };
@@ -464,6 +504,7 @@ export class Game {
       money: this.money, levels: this.levels, clock: Math.floor(this.clock), led: this.led, boost: this.boostOwned, scanner: this.scannerOwned,
       overdrive: this.overdriveOwned, water: this.waterOwned, skillLevel: this.skillLevel, paints: this.paints, tow: this.towCable,
       beacons: this.beacons, contracts: this.contracts, prestige: this.prestige, checkpoints: this.checkpoints,
+      stickers: this.stickers, horns: this.horns, worm: this.wormBeaten,
       crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: c.slots, ...(c.money ? { money: c.money } : {}) })),
     };
   }
@@ -489,6 +530,9 @@ export class Game {
     this.beacons = okBeacons(s.beacons);
     this.prestige = Math.floor(num(s.prestige, 0, 99, this.prestige));
     if (Array.isArray(s.paints)) this.paints = s.paints.filter((id) => typeof id === "string" && paintById(id));
+    if (Array.isArray(s.stickers)) this.stickers = okList(s.stickers, (id) => !!stickerById(id));
+    if (Array.isArray(s.horns)) this.horns = [...new Set(["classic", ...okList(s.horns, (id) => !!hornById(id))])];
+    if (typeof s.worm === "boolean") this.wormBeaten = s.worm;
     if (s.checkpoints && typeof s.checkpoints === "object") {
       const cp: Record<number, [number, number]> = {};
       for (const [k, v] of Object.entries(s.checkpoints)) {
@@ -589,6 +633,7 @@ export class Game {
 
     if (!puppet) {
       this.updateFlows(dt);
+      this.updateWorm(dt);
       if (this.day !== this.contractDay) this.newContracts();
       if (this.glint && this.time > this.glint.until) this.glint = null;
       const under = this.players.findIndex((p, i) => !p.stranded && this.as(i, () => this.underground));
@@ -1353,6 +1398,7 @@ export class Game {
     } else if (st.id === "dynamite") {
       if (this.building() || (this.row < SURF && this.col >= BUILDINGS[0].c0 - 1 && this.col <= BUILDINGS[BUILDINGS.length - 1].c1 + 1)) return "Not next to the shops!";
       this.blast(this.col, this.row, "dynamite");
+      if (this.worm?.segs.some(([c, r]) => Math.hypot(c - this.col, r - this.row) <= 2.5)) this.hurtWorm(WORM.dynamite, "dynamite");
       msg = "Boom!";
     } else if (st.id === "beacon") {
       if (!this.underground) return "Place a lift beacon underground.";
@@ -1503,7 +1549,8 @@ export class Game {
       for (let c = this.col - R; c <= this.col + R; c++) {
         // the lava floor at the very bottom doesn't cool
         if (this.world.get(c, r) !== LAVA || r >= SURF + DEPTH) continue;
-        const dist = Math.hypot(c - fx, r - fy);
+        // aim at the worm first: its body counts as closer
+        const dist = Math.hypot(c - fx, r - fy) - (this.worm?.segs.some(([wc, wr]) => wc === c && wr === r) ? 2 : 0);
         if (dist <= WATER.reach) lava.push([c, r, dist]);
       }
     }
@@ -1512,7 +1559,10 @@ export class Game {
       return false;
     }
     lava.sort((a, b) => a[2] - b[2]);
-    for (const [c, r] of lava.slice(0, this.waterBlocks)) {
+    const cooled = lava.slice(0, this.waterBlocks);
+    const hits = this.worm ? cooled.filter(([c, r]) => this.worm!.segs.some(([wc, wr]) => wc === c && wr === r)).length : 0;
+    if (hits) this.hurtWorm(hits * WORM.water, "water");
+    for (const [c, r] of cooled) {
       this.setTile(c, r, AIR);
       this.lavaUnder.delete(r * W + c);
       for (let i = 0; i < 14; i++) {
@@ -1637,9 +1687,177 @@ export class Game {
     this.dropTow();
   }
 
+  // ---------------------------------------------------------------- the smelter
+
+  /** How many bars of `bar` the current tank can make now (ore and coal). */
+  canSmelt(bar: ItemId): number {
+    const b = BARS.find((x) => x.bar === bar);
+    if (!b) return 0;
+    return Math.min(Math.floor(this.count(b.ore) / SMELT.ore), Math.floor(this.count("coal") / SMELT.coal));
+  }
+
+  /** Smelts up to `n` bars (SMELT.ore ore and a coal each). Returns how many were made. */
+  smelt(bar: ItemId, n = 1): number {
+    const b = BARS.find((x) => x.bar === bar);
+    if (!b) return 0;
+    const make = Math.max(0, Math.min(Math.floor(n), this.canSmelt(bar)));
+    if (!make) return 0;
+    this.take(b.ore, make * SMELT.ore);
+    this.take("coal", make * SMELT.coal);
+    this.addItem(bar, make);
+    return make;
+  }
+
+  /** Takes `n` of an item out of the cargo hold (from the last stacks first). */
+  private take(id: ItemId, n: number) {
+    for (let k = this.slots.length - 1; k >= 0 && n > 0; k--) {
+      const st = this.slots[k];
+      if (st?.id !== id) continue;
+      const t = Math.min(n, st.n);
+      st.n -= t;
+      n -= t;
+      if (st.n <= 0) this.slots[k] = null;
+    }
+  }
+
+  // ---------------------------------------------------------------- stickers and horns
+
+  buySticker(id: string): boolean {
+    const st = stickerById(id);
+    if (!st || this.stickers.includes(id) || !this.pay(st.price)) return false;
+    this.stickers = [...this.stickers, id];
+    this.sticker = id;
+    return true;
+  }
+
+  /** Puts an owned sticker on this tank (null takes it off). */
+  setSticker(id: string | null) {
+    if (id === null || this.stickers.includes(id)) this.sticker = id;
+  }
+
+  buyHorn(id: string): boolean {
+    const h = hornById(id);
+    if (!h || this.horns.includes(id) || !this.pay(h.price)) return false;
+    this.horns = [...this.horns, id];
+    this.horn = id;
+    return true;
+  }
+
+  setHorn(id: string) {
+    if (this.horns.includes(id)) this.horn = id;
+  }
+
+  /** Honk! (H, or Y on a controller). */
+  honk(): boolean {
+    if (this.time - this.t.hornAt < HORN_GAP) return false;
+    this.t.hornAt = this.time;
+    this.addFloater({ x: this.cx, y: this.cy - 0.75, text: "HONK!", color: "#ffd21f", life: 0.9 });
+    this.onHorn(this.horn, this.cur);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- the Magma Worm
+
+  /**
+   * While someone is in The Core and the worm isn't beaten, it shows up in lava near them now and then.
+   * It swims through lava towards its target, pushes lava at it and bites a tank next to its head.
+   */
+  private updateWorm(dt: number) {
+    if (this.wormBeaten || this.creative) { this.worm = null; return; }
+    const inCore = this.players.map((_, i) => i).filter((i) => !this.players[i].stranded && this.players[i].row - SURF >= CORE);
+    if (!this.worm) {
+      if (!inCore.length || (this.wormTimer -= dt) > 0) return;
+      this.wormTimer = WORM.every * (0.7 + Math.random() * 0.6);
+      this.spawnWorm(inCore[Math.floor(Math.random() * inCore.length)]);
+      return;
+    }
+    const w = this.worm;
+    if (!inCore.includes(w.target)) {
+      // its prey left The Core: it sinks back into the lava
+      this.worm = null;
+      return;
+    }
+    w.hurt = Math.max(0, w.hurt - dt);
+    w.bite = Math.max(0, w.bite - dt);
+    const t = this.players[w.target];
+    const [hc, hr] = w.segs[0];
+    // a bite when its head is right next to the tank
+    if (w.bite <= 0 && Math.abs(hc - t.col) + Math.abs(hr - t.row) <= 1) {
+      w.bite = WORM.biteEvery;
+      this.as(w.target, () => {
+        this.hull = Math.max(0, this.hull - WORM.bite * (0.5 + 0.5 * armorWear(this.levels.armor)));
+        this.shake = 3;
+        this.toast("The Magma Worm bites!", "warn");
+      });
+    }
+    // swim one block through the lava, towards the tank
+    if ((w.step -= dt) <= 0) {
+      w.step = WORM.step;
+      const next = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const)
+        .map(([dc, dr]) => [hc + dc, hr + dr] as [number, number])
+        .filter(([c, r]) => this.world.get(c, r) === LAVA && r < SURF + DEPTH && !w.segs.slice(0, -1).some(([sc, sr]) => sc === c && sr === r))
+        .sort((a, b) => Math.hypot(a[0] - t.col, a[1] - t.row) - Math.hypot(b[0] - t.col, b[1] - t.row) + (Math.random() - 0.5) * 1.5);
+      if (next.length) w.segs = [next[0], ...w.segs.slice(0, -1)];
+    }
+    // push lava at the tank: an open block next to its head, on the tank's side, fills with lava that runs on
+    if ((w.spit -= dt) <= 0) {
+      w.spit = WORM.spit;
+      if (Math.hypot(hc - t.col, hr - t.row) <= 7) {
+        const open = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const)
+          .map(([dc, dr]) => [hc + dc, hr + dr] as [number, number])
+          .filter(([c, r]) => this.world.get(c, r) === AIR && r < SURF + DEPTH && !this.players.some((p) => p.col === c && p.row === r))
+          .sort((a, b) => Math.hypot(a[0] - t.col, a[1] - t.row) - Math.hypot(b[0] - t.col, b[1] - t.row));
+        if (open.length) {
+          const [c, r] = open[0];
+          this.setTile(c, r, LAVA);
+          this.flows.push({ c, r, d: LAVA_FLOW.reach - 4, tries: 0 });
+        }
+      }
+    }
+  }
+
+  /** The worm comes up in a lava pool 4-12 blocks from tank i (if there is one). */
+  private spawnWorm(i: number) {
+    const t = this.players[i], spots: [number, number][] = [];
+    for (let r = t.row - 12; r <= t.row + 12; r++) {
+      for (let c = t.col - 12; c <= t.col + 12; c++) {
+        const d = Math.hypot(c - t.col, r - t.row);
+        if (d >= 4 && d <= 12 && r < SURF + DEPTH && this.world.get(c, r) === LAVA) spots.push([c, r]);
+      }
+    }
+    if (!spots.length) return;
+    const [c, r] = spots[Math.floor(Math.random() * spots.length)];
+    this.worm = { segs: Array.from({ length: WORM.length }, () => [c, r] as [number, number]), hp: this.wormHp, step: 0, spit: WORM.spit, bite: 0, hurt: 0, target: i };
+    this.onToast("The ground trembles… the Magma Worm is swimming through the lava! Water and dynamite hurt it.", "warn", i);
+  }
+
+  /** Water or dynamite hit the worm: it loses health and dives, or is beaten. */
+  private hurtWorm(dmg: number, how: "water" | "dynamite") {
+    const w = this.worm;
+    if (!w) return;
+    w.hp = Math.max(0, w.hp - dmg);
+    this.wormHp = w.hp;
+    const [hc, hr] = w.segs[0];
+    this.addFloater({ x: hc + 0.5, y: hr - 0.3, text: `−${dmg}`, color: "#7cc4ff", life: 1.2 });
+    if (w.hp <= 0) {
+      this.worm = null;
+      this.wormBeaten = true;
+      if (!this.paints.includes("magma")) this.paints = [...this.paints, "magma"];
+      const pay = Math.round(WORM.reward * this.moneyMult);
+      this.money += pay;
+      this.stats.earned += pay;
+      this.toast(`You beat the Magma Worm! +${pay.toLocaleString("en-US")} · new paint: Magma · title: Wormslayer`, "good");
+      this.onPing("relic", this.cur);
+      return;
+    }
+    this.worm = null; // it dives…
+    this.wormTimer = WORM.back; // …and comes back
+    this.toast(how === "water" ? `Psssh! The worm dives away (${w.hp} health left).` : `Boom! The worm dives away (${w.hp} health left).`, "good");
+  }
+
   buyPaint(id: string): boolean {
     const p = paintById(id);
-    if (!p || this.paints.includes(id) || !this.pay(p.price)) return false;
+    if (!p || p.boss || this.paints.includes(id) || !this.pay(p.price)) return false;
     this.paints.push(id);
     return true;
   }
@@ -1746,6 +1964,11 @@ function okSkillLevel(v: unknown): Record<SkillId, number> {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const lv = (x: unknown) => (Number.isInteger(x) ? Math.max(0, Math.min(MAX_SKILL_LEVEL, x as number)) : 0);
   return { boost: lv(o.boost), scanner: lv(o.scanner), overdrive: lv(o.overdrive), water: lv(o.water) };
+}
+
+/** A list of ids from a save or the host: strings that pass `ok`, each once. */
+function okList(v: unknown, ok: (id: string) => boolean): string[] {
+  return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && ok(x)))].slice(0, 50) : [];
 }
 
 /** LED level from a save or the host (older saves: true = level 1). */

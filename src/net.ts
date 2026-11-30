@@ -9,8 +9,8 @@ import { ACHIEVEMENTS, type AchievementDef } from "./achievements";
 import { BEACONS, SKILL_IDS, SKILL_SLOTS, TOOL_PRICE, UPGRADES, type SkillId } from "./config";
 import { cloud } from "./cloud";
 import { DIRS, Tank, type Dir, type Floater, type Game, type SaveData, type Tone } from "./game";
-import { ITEMS } from "./items";
-import { PAINT_PARTS } from "./paint";
+import { BARS, ITEMS } from "./items";
+import { PAINT_PARTS, hornById, stickerById } from "./paint";
 import { AIR, H, LAVA, LAYERS, SUPPORT, W } from "./world";
 
 const ICE: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
@@ -43,6 +43,12 @@ const COMMANDS: Record<string, (a: unknown[]) => unknown[] | null> = {
   tryOverdrive: () => [],
   tryWater: () => [],
   buyWater: () => [],
+  honk: () => [],
+  smelt: (a) => (typeof a[0] === "string" && BARS.some((b) => b.bar === a[0]) && isInt(a[1], 1, 100) ? [a[0], a[1]] : null),
+  buySticker: (a) => (typeof a[0] === "string" && stickerById(a[0]) ? [a[0]] : null),
+  setSticker: (a) => (a[0] === null || (typeof a[0] === "string" && stickerById(a[0])) ? [a[0]] : null),
+  buyHorn: (a) => (typeof a[0] === "string" && hornById(a[0]) ? [a[0]] : null),
+  setHorn: (a) => (typeof a[0] === "string" && hornById(a[0]) ? [a[0]] : null),
   removeBeacon: (a) => (isInt(a[0], 0, BEACONS - 1) ? [a[0]] : null),
   buyScanner: () => [],
   buyOverdrive: () => [],
@@ -77,6 +83,8 @@ export interface NetHooks {
   stranded: (why: "fuel" | "hull") => void;
   /** Guest: a find of yours (fossil, relic or crate): play the ping. */
   ping: (kind: "relic" | "crate") => void;
+  /** Guest: the host honked. */
+  horn: (kind: string) => void;
 }
 
 export class Net {
@@ -301,6 +309,7 @@ export class Net {
       t: "s", tanks: [g.netTank(0), g.netTank(1)], clock: g.clock,
       cracks: [...g.cracks].map(([k, c]) => [k, Math.round(c.p * 100) / 100]),
       glint: g.glint ? { tiles: g.glint.tiles, left: g.glint.until - g.time } : null,
+      worm: g.worm ? { segs: g.worm.segs, hp: g.worm.hp, hurt: g.worm.hurt } : null,
     };
     // the shared part (money, crates, …) only when it changed
     if (shared !== this.lastShared) {
@@ -315,7 +324,7 @@ export class Net {
   }
 
   /** Host: tell the guest something that happened to their tank or to the shared game. */
-  toGuest(kind: "toast" | "layer" | "ach" | "stranded" | "ping", data: Record<string, unknown>) {
+  toGuest(kind: "toast" | "layer" | "ach" | "stranded" | "ping" | "horn", data: Record<string, unknown>) {
     if (this.role === "host") this.send({ t: kind, ...data });
   }
 
@@ -346,6 +355,13 @@ export class Net {
         const gl = m.glint as { tiles?: unknown; left?: unknown } | null;
         g.glint = gl && Array.isArray(gl.tiles) && typeof gl.left === "number"
           ? { tiles: gl.tiles.filter((k): k is number => isInt(k, 0, W * H - 1)).slice(0, 12), until: g.time + Math.min(60, gl.left) } : null;
+        const wm = m.worm as { segs?: unknown; hp?: unknown; hurt?: unknown } | null;
+        g.worm = wm && Array.isArray(wm.segs) && isInt(wm.hp, 0, 100)
+          ? {
+            segs: wm.segs.filter((p): p is [number, number] => Array.isArray(p) && isInt(p[0], 0, W - 1) && isInt(p[1], 0, H - 1)).slice(0, 12),
+            hp: wm.hp, step: 0, spit: 0, bite: 0, hurt: typeof wm.hurt === "number" ? Math.min(1, wm.hurt) : 0, target: 0,
+          } : null;
+        if (g.worm && !g.worm.segs.length) g.worm = null;
         if (m.shared && typeof m.shared === "object") g.applyShared(m.shared as Partial<SaveData>);
         if (Array.isArray(m.tiles)) {
           // only digging (air) and support beams can change a tile
@@ -381,6 +397,9 @@ export class Net {
       }
       case "stranded":
         if (m.why === "fuel" || m.why === "hull") this.hooks.stranded(m.why);
+        return;
+      case "horn":
+        if (typeof m.k === "string" && hornById(m.k)) this.hooks.horn(m.k);
         return;
       case "ping":
         if (m.k === "relic" || m.k === "crate") this.hooks.ping(m.k);

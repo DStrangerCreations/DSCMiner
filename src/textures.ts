@@ -538,6 +538,13 @@ export function itemIcon(id: ItemId): string {
     if (kind === "gem") drawGem(p, id, 8, id === "amethyst" ? 8 : 6, true);
     else if (kind === "tool") toolIcon(p, id);
     else if (kind === "relic") relicIcon(p, id);
+    else if (kind === "bar") {
+      // an ingot: a trapezium with a lit top
+      const c = hex(ITEMS[id].color);
+      shape(p, (x, y) => y >= 5 && y <= 12 && x >= 2 + Math.max(0, 7 - y) * 0.6 && x <= 13 - Math.max(0, 7 - y) * 0.6,
+        (x, y) => (y <= 6 ? tone(c, 0.45) : x < 5 ? tone(c, 0.15) : x > 11 ? tone(c, -0.3) : c), tone(c, -0.6));
+      p.set(4, 5, [255, 255, 255]);
+    }
     else if (kind === "rock") lump(p, ROCK_MAT[id]!, 11);
     else if (id === "meteorite") meteor(p, 7.5, 8, 6.2, rng(4711));
     else {

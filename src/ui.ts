@@ -9,9 +9,9 @@ import { drawBanner } from "./banner";
 import type { CloudUser } from "./cloud";
 import type { Game, Mode, SaveData, Tone, ToolId } from "./game";
 import { loadHighscores } from "./highscores";
-import { ITEMS, type ItemId } from "./items";
+import { BARS, ITEMS, SMELT, type ItemId } from "./items";
 import { ACTIONS, actionFor, bind, keyLabel, keys, resetKeys, type Action } from "./keys";
-import { PAINTS, PAINT_PARTS, type PaintPart } from "./paint";
+import { HORNS, PAINTS, PAINT_PARTS, STICKERS, type PaintPart } from "./paint";
 import { UI_SCALE, ZOOM, setLowGraphics, setUiScale, setVolume, setZoom, settings } from "./settings";
 import { drawTank } from "./tank";
 import { itemIcon } from "./textures";
@@ -21,7 +21,7 @@ import { byFocusKey, ensureFocus, focusKey, navigate } from "./nav";
 import type { Dir } from "./game";
 
 export type PanelKind =
-  | "garage" | "market" | "fuel" | "paint" | "inventory" | "rescue" | "menu" | "options" | "achievements" | "newgame" | "cloud" | "coop";
+  | "garage" | "market" | "fuel" | "paint" | "smelter" | "contracts" | "inventory" | "rescue" | "menu" | "options" | "achievements" | "newgame" | "cloud" | "coop";
 /** Why the game is saved: "manual" (Save game) and "cloud" (the 15-minute autosave) also upload; the rest stays on this device. */
 export type SaveReason = "manual" | "cloud" | "shop" | "local";
 
@@ -103,7 +103,7 @@ export class UI {
   /** A controller was used last: show controller buttons and a focus ring. */
   private padMode = false;
   /** The tab the market shows. */
-  private marketTab: "buy" | "sell" | "contracts" | "teleports" = "sell";
+  private marketTab: "buy" | "sell" | "teleports" = "sell";
   /** The tab the garage shows. */
   private garageTab: "upgrades" | "skills" = "upgrades";
   /** The tab the options show. */
@@ -457,7 +457,7 @@ export class UI {
       if (prop === "text") el.textContent = value;
       else el.style.width = value;
     };
-    set("mode", g.creative ? "Creative" : g.prestige ? `★${g.prestige}` : "");
+    set("mode", g.creative ? "Creative" : [g.prestige ? `★${g.prestige}` : "", g.wormBeaten ? "Wormslayer" : ""].filter(Boolean).join(" · "));
     set("money", g.creative ? "€∞" : money(g.money));
     set("day", `${g.day}`);
     set("clock", `${g.nightness > 0.5 ? "☾" : "☀"} ${g.clockText}`);
@@ -542,6 +542,8 @@ export class UI {
       case "market": html = head("Market") + this.market(); break;
       case "fuel": html = head("Fuel Station") + this.fuel(); break;
       case "paint": html = head("Paint Shop") + this.paintShop(); break;
+      case "smelter": html = head("Smelter") + this.smelter(); break;
+      case "contracts": html = head("Contract Office") + this.contractOffice(); break;
       case "inventory": html = head("Inventory") + this.inventory(); break;
       case "rescue": html = `<header><h2>${this.rescueWhy === "fuel" ? "Out of fuel!" : "Your tank was destroyed!"}</h2></header>` + this.rescue(); break;
       case "menu": html = this.menu(); break;
@@ -726,7 +728,7 @@ export class UI {
     g.fillRect(0, h - 34, w, 34);
     const game = this.game;
     drawTank(g, w / 2 - 14, h / 2 + 2, 210, {
-      ...game.levels, angle: 0, top: false, paint: game.paint, spin: 0.3, track: 0,
+      ...game.levels, angle: 0, top: false, paint: game.paint, sticker: game.sticker, spin: 0.3, track: 0,
       fill: game.carried / game.cargoCap, fillColors: game.cargoColors(), fuel: game.fuel / game.tank,
     });
   }
@@ -734,10 +736,9 @@ export class UI {
   private market(): string {
     const g = this.game;
     const tab = this.marketTab;
-    const names = { buy: "Buy", sell: "Sell", contracts: "Contracts", teleports: "Teleports" } as const;
-    const open = g.contracts.filter((c) => c.until >= g.day).length;
-    const tabs = (["buy", "sell", "contracts", "teleports"] as const).map((t) =>
-      `<button class="tab${t === tab ? " on" : ""}" data-act="mtab" data-tab="${t}">${names[t]}${t === "contracts" && open ? ` <span class="count">${open}</span>` : ""}</button>`).join("");
+    const names = { buy: "Buy", sell: "Sell", teleports: "Teleports" } as const;
+    const tabs = (["buy", "sell", "teleports"] as const).map((t) =>
+      `<button class="tab${t === tab ? " on" : ""}" data-act="mtab" data-tab="${t}">${names[t]}</button>`).join("");
     let body = "";
     if (tab === "sell") {
       const counts = g.counts().filter(([id]) => ITEMS[id].kind !== "tool");
@@ -752,16 +753,6 @@ export class UI {
           }).join("")}</tbody></table>
           <div class="foot"><button class="primary" data-act="sellall" ${total ? "" : "disabled"}>Sell everything · ${money(total)}</button></div>`
         : `<p class="empty">Nothing to sell. Go dig something up!</p>`;
-    } else if (tab === "contracts") {
-      const rows = g.contracts.map((c, i) => {
-        const def = ITEMS[c.item], have = g.count(c.item), left = c.until - g.day;
-        const when = left <= 0 ? "Last day today" : left === 1 ? "Until tomorrow" : `${left} more days`;
-        return `<div class="buyrow contract"><i class="icon" style="background-image:url(${itemIcon(c.item)})"></i>
-          <div><b>Deliver ${c.n}× ${def.name}</b><small>${when} · you have ${have} / ${c.n} · the market pays ${money(c.n * def.value)}</small></div>
-          <button class="${have >= c.n ? "primary" : ""}" data-act="deliver" data-i="${i}" ${have >= c.n ? "" : "disabled"}>${money(Math.round(c.reward * g.moneyMult))}</button></div>`;
-      }).join("");
-      body = `<p class="lead">Deliver what they ask before the time runs out, for much more than the market pays. New contracts arrive every morning.</p>
-        ${rows || `<p class="empty">No contracts right now. Come back tomorrow morning.</p>`}`;
     } else if (tab === "buy") {
       const full = g.carried >= g.cargoCap;
       const row = (icon: string, name: string, info: string, button: string, have = "") =>
@@ -803,7 +794,7 @@ export class UI {
   /** LB / RB on a controller: the previous or next tab of the market or the garage. */
   padShoulder(step: number) {
     const next = <T,>(order: readonly T[], cur: T) => order[(order.indexOf(cur) + step + order.length) % order.length];
-    if (this.kind === "market") this.marketTab = next(["buy", "sell", "contracts", "teleports"] as const, this.marketTab);
+    if (this.kind === "market") this.marketTab = next(["buy", "sell", "teleports"] as const, this.marketTab);
     else if (this.kind === "garage") this.garageTab = next(["upgrades", "skills"] as const, this.garageTab);
     else if (this.kind === "options" && !this.capture) this.optionsTab = next(OPTION_TABS, this.optionsTab);
     else return;
@@ -820,6 +811,34 @@ export class UI {
         ${cost === 0 ? "Tank is full" : g.money >= cost ? `Fill up · ${money(cost)}` : `Buy what you can afford · ${money(g.money)}`}</button></div>`;
   }
 
+  /** The contract office: orders to deliver before they run out, for more than the market pays. */
+  private contractOffice(): string {
+    const g = this.game;
+    const rows = g.contracts.map((c, i) => {
+      const def = ITEMS[c.item], have = g.count(c.item), left = c.until - g.day;
+      const when = left <= 0 ? "Last day today" : left === 1 ? "Until tomorrow" : `${left} more days`;
+      return `<div class="buyrow contract"><i class="icon" style="background-image:url(${itemIcon(c.item)})"></i>
+        <div><b>Deliver ${c.n}× ${def.name}</b><small>${when} · you have ${have} / ${c.n} · the market pays ${money(c.n * def.value)}</small></div>
+        <button class="${have >= c.n ? "primary" : ""}" data-act="deliver" data-i="${i}" ${have >= c.n ? "" : "disabled"}>${money(Math.round(c.reward * g.moneyMult))}</button></div>`;
+    }).join("");
+    return `<div class="market"><p class="lead">Deliver what they ask before the time runs out: they pay more than the market. New contracts are pinned up every morning.</p>
+      ${rows || `<p class="empty">No contracts right now. Come back tomorrow morning.</p>`}</div>`;
+  }
+
+  /** The smelter: five ores and a coal make a bar that's worth more than the ore. */
+  private smelter(): string {
+    const g = this.game, coal = g.count("coal");
+    const rows = BARS.map(({ ore, bar }) => {
+      const have = g.count(ore), can = g.canSmelt(bar), b = ITEMS[bar], o = ITEMS[ore];
+      return `<div class="buyrow smelt"><i class="icon" style="background-image:url(${itemIcon(bar)})"></i>
+        <div><b>${b.name} · ${money(b.value)}</b><small>${SMELT.ore} ${o.name} (${money(SMELT.ore * o.value)}) + ${SMELT.coal} Coal · you have ${have} ${o.name.toLowerCase()}</small></div>
+        <button data-act="smelt" data-bar="${bar}" data-n="1" ${can ? "" : "disabled"}>Smelt 1</button>
+        <button class="${can > 1 ? "primary" : ""}" data-act="smelt" data-bar="${bar}" data-n="${can}" ${can > 1 ? "" : "disabled"}>All (${can})</button></div>`;
+    }).join("");
+    return `<div class="market"><p class="lead">Melt ${SMELT.ore} ore and ${SMELT.coal} coal into a bar worth ${SMELT.bonus}× the ore. Contracts sometimes ask for bars too.
+      You have <b>${coal}</b> coal.</p>${rows}</div>`;
+  }
+
   private paintShop(): string {
     const g = this.game;
     const rows = PAINT_PARTS.map((part) => {
@@ -828,18 +847,32 @@ export class UI {
         .concat(PAINTS.map((p) => {
           const owned = g.paints.includes(p.id);
           return `<button class="sw${current === p.color ? " on" : ""}${owned ? "" : " locked"}" style="--c:${p.color}" data-act="paint" data-part="${part.key}" data-paint="${p.id}"
-            title="${p.name}${owned ? "" : ` · ${money(p.price)}`}">${owned ? "" : "🔒"}</button>`;
+            title="${p.name}${owned ? "" : p.boss ? " · beat the Magma Worm" : ` · ${money(p.price)}`}">${owned ? "" : "🔒"}</button>`;
         })).join("");
       return `<div class="paintrow"><b>${part.name}</b><div class="swatches">${swatches}</div></div>`;
     }).join("");
-    const locked = PAINTS.filter((p) => !g.paints.includes(p.id));
+    const locked = PAINTS.filter((p) => !g.paints.includes(p.id) && !p.boss);
     const shop = locked.length
       ? `<div class="paintbuy">${locked.map((p) => `<button data-act="buypaint" data-paint="${p.id}" ${g.money < p.price ? "disabled" : ""}>
           <i style="--c:${p.color}"></i>${p.name}<span>${money(p.price)}</span></button>`).join("")}</div>`
       : `<p class="lead">You own every colour.</p>`;
     return `<div class="paintshop"><div class="show"><canvas class="preview"></canvas>
         <p class="hint">Pick a colour per part. ⟲ puts back the colour of the part's upgrade.</p></div>
-        <div>${rows}<h3 class="sub">Unlock colours</h3>${shop}</div></div>`;
+        <div>${rows}<h3 class="sub">Unlock colours</h3>${shop}${this.looks()}</div></div>`;
+  }
+
+  /** Paint shop: stickers for the hull and horns. */
+  private looks(): string {
+    const g = this.game;
+    const stickers = [`<button class="look${g.sticker ? "" : " on"}" data-act="sticker" data-id="">None</button>`]
+      .concat(STICKERS.map((s) => g.stickers.includes(s.id)
+        ? `<button class="look${g.sticker === s.id ? " on" : ""}" data-act="sticker" data-id="${s.id}">${s.name}</button>`
+        : `<button class="look locked" data-act="buysticker" data-id="${s.id}" ${g.money < s.price ? "disabled" : ""}>${s.name}<span>${money(s.price)}</span></button>`)).join("");
+    const horns = HORNS.map((h) => g.horns.includes(h.id)
+      ? `<button class="look${g.horn === h.id ? " on" : ""}" data-act="horn" data-id="${h.id}">${h.name}</button>`
+      : `<button class="look locked" data-act="buyhorn" data-id="${h.id}" ${g.money < h.price ? "disabled" : ""}>${h.name}<span>${money(h.price)}</span></button>`).join("");
+    return `<h3 class="sub">Sticker</h3><div class="looks">${stickers}</div>
+      <h3 class="sub">Horn <small>(${esc(keyLabel(keys.horn))} or Y)</small></h3><div class="looks">${horns}</div>`;
   }
 
   private inventory(): string {
@@ -1273,7 +1306,7 @@ export class UI {
       case "sell": if (id) { this.toast(`Sold for ${money(g.sell(id))}`, "good"); this.save("shop"); } break;
       case "sellall": this.toast(`Sold everything for ${money(g.sell())}`, "good"); this.save("shop"); break;
       case "tool": if (g.buyTool(btn.dataset.id as ToolId)) { this.toast(`Bought a ${ITEMS[btn.dataset.id as ItemId].name}`, "good"); this.save("shop"); } break;
-      case "mtab": this.marketTab = btn.dataset.tab as "buy" | "sell" | "contracts" | "teleports"; break;
+      case "mtab": this.marketTab = btn.dataset.tab as "buy" | "sell" | "teleports"; break;
       case "deliver": {
         const pay = g.deliverContract(Number(btn.dataset.i));
         if (pay) { this.toast(`Contract delivered: +${money(pay)}`, "good"); this.save("shop"); }
@@ -1310,6 +1343,15 @@ export class UI {
         this.save("local");
         break;
       }
+      case "smelt": {
+        const made = g.smelt(btn.dataset.bar as ItemId, Number(btn.dataset.n) || 1);
+        if (made) { this.toast(`Smelted ${made} ${ITEMS[btn.dataset.bar as ItemId].name}${made > 1 ? "s" : ""}`, "good"); this.save("shop"); }
+        break;
+      }
+      case "sticker": g.setSticker(btn.dataset.id || null); this.save("shop"); break;
+      case "buysticker": if (g.buySticker(btn.dataset.id!)) { this.toast("New sticker on your tank!", "good"); this.save("shop"); } break;
+      case "horn": g.setHorn(btn.dataset.id!); g.honk(); this.save("shop"); break;
+      case "buyhorn": if (g.buyHorn(btn.dataset.id!)) { g.honk(); this.toast("New horn! Honk with H (Y on a controller).", "good"); this.save("shop"); } break;
       case "buypaint": if (g.buyPaint(btn.dataset.paint!)) { this.toast("New colour unlocked!", "good"); this.save("shop"); } break;
       case "usecan": {
         const i = g.slots.findIndex((s) => s?.id === "jerrycan");

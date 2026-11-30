@@ -6,9 +6,10 @@ export type ItemId =
   | "coal" | "copper" | "iron" | "silver" | "gold" | "cobalt"
   | "emerald" | "amethyst" | "sapphire" | "ruby" | "diamond" | "meteorite" | "sunstone" | "magma"
   | "teleport" | "repairkit" | "jerrycan" | "dynamite" | "beacon" | "support"
-  | "ammonite" | "trilobite" | "oldpick" | "fossilbone" | "minerlamp" | "fossilskull" | "goldcoin" | "idol";
+  | "ammonite" | "trilobite" | "oldpick" | "fossilbone" | "minerlamp" | "fossilskull" | "goldcoin" | "idol"
+  | "copperbar" | "ironbar" | "silverbar" | "goldbar" | "cobaltbar";
 
-export type ItemKind = "rock" | "ore" | "gem" | "relic" | "tool";
+export type ItemKind = "rock" | "ore" | "gem" | "relic" | "tool" | "bar";
 
 export interface ItemDef {
   name: string;
@@ -45,6 +46,12 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   fossilskull: { name: "Raptor Skull", value: 6000, color: "#f2e8d2", kind: "relic" },
   goldcoin: { name: "Ancient Coin", value: 8000, color: "#ffcf3a", kind: "relic" },
   idol: { name: "Golden Idol", value: 20000, color: "#f5b80f", kind: "relic" },
+  // bars: their value is set below, from the ore they're made of
+  copperbar: { name: "Copper Bar", value: 0, color: "#d9773a", kind: "bar" },
+  ironbar: { name: "Iron Bar", value: 0, color: "#c9a588", kind: "bar" },
+  silverbar: { name: "Silver Bar", value: 0, color: "#dfe4ec", kind: "bar" },
+  goldbar: { name: "Gold Bar", value: 0, color: "#ffcf3a", kind: "bar" },
+  cobaltbar: { name: "Cobalt Bar", value: 0, color: "#4f86ff", kind: "bar" },
   teleport: { name: "Teleport Home", value: 0, color: "#7c5cff", kind: "tool" },
   repairkit: { name: "Repair Kit", value: 0, color: "#4caf50", kind: "tool" },
   jerrycan: { name: "Jerrycan", value: 0, color: "#c0392b", kind: "tool" },
@@ -55,7 +62,15 @@ export const ITEMS: Record<ItemId, ItemDef> = {
 
 /** Display order: cheap rock first, rare gems after, tools last. */
 // what you earn is SELL_RATE of the list prices above (tools aren't sold)
-for (const d of Object.values(ITEMS)) if (d.kind !== "tool") d.value = Math.max(1, Math.round(d.value * SELL_RATE));
+for (const d of Object.values(ITEMS)) if (d.kind !== "tool" && d.kind !== "bar") d.value = Math.max(1, Math.round(d.value * SELL_RATE));
+
+/** The smelter: SMELT.ore of an ore and one coal make a bar worth SMELT.bonus× the ore that went in. */
+export const SMELT = { ore: 5, coal: 1, bonus: 1.5 };
+export const BARS: { ore: ItemId; bar: ItemId }[] = [
+  { ore: "copper", bar: "copperbar" }, { ore: "iron", bar: "ironbar" }, { ore: "silver", bar: "silverbar" },
+  { ore: "gold", bar: "goldbar" }, { ore: "cobalt", bar: "cobaltbar" },
+];
+for (const { ore, bar } of BARS) ITEMS[bar].value = Math.round(ITEMS[ore].value * SMELT.ore * SMELT.bonus);
 
 export const ITEM_ORDER = Object.keys(ITEMS) as ItemId[];
 /** Fossils and relics, and from how deep (rows below the surface) each one can turn up. Deeper ones are rarer. */

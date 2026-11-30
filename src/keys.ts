@@ -1,6 +1,6 @@
 // Key bindings: one key per action, remembered in this browser. Esc always opens the menu.
 
-export type Action = "up" | "down" | "left" | "right" | "inventory" | "interact" | "skill1" | "skill2";
+export type Action = "up" | "down" | "left" | "right" | "inventory" | "interact" | "skill1" | "skill2" | "horn";
 
 export const ACTIONS: { key: Action; label: string }[] = [
   { key: "up", label: "Drive up" },
@@ -11,9 +11,10 @@ export const ACTIONS: { key: Action; label: string }[] = [
   { key: "interact", label: "Use" },
   { key: "skill1", label: "Skill slot 1" },
   { key: "skill2", label: "Skill slot 2" },
+  { key: "horn", label: "Horn" },
 ];
 
-const DEFAULTS: Record<Action, string> = { up: "w", down: "s", left: "a", right: "d", inventory: "i", interact: "e", skill1: "shift", skill2: "q" };
+const DEFAULTS: Record<Action, string> = { up: "w", down: "s", left: "a", right: "d", inventory: "i", interact: "e", skill1: "shift", skill2: "q", horn: "h" };
 const STORE = "dscminer.keys.v1";
 
 function load(): Record<Action, string> {

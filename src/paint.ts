@@ -11,7 +11,8 @@ export const PAINT_PARTS: { key: PaintPart; name: string }[] = [
   { key: "hopper", name: "Cargo hopper" },
 ];
 
-export interface PaintDef { id: string; name: string; color: string; price: number }
+/** `boss`: can't be bought; beating the Magma Worm unlocks it. */
+export interface PaintDef { id: string; name: string; color: string; price: number; boss?: boolean }
 
 export const PAINTS: PaintDef[] = [
   { id: "olive", name: "Army Olive", color: "#5f6b46", price: 0 },
@@ -26,7 +27,30 @@ export const PAINTS: PaintDef[] = [
   { id: "dscyellow", name: "DSC Yellow", color: "#ffd21f", price: 2500 },
   { id: "chrome", name: "Chrome", color: "#c9ced6", price: 4000 },
   { id: "gold", name: "Gold Leaf", color: "#e0b23a", price: 8000 },
+  { id: "magma", name: "Magma", color: "#ff5a1f", price: 0, boss: true },
 ];
+/** Colours everyone starts with. */
+export const FREE_PAINTS = PAINTS.filter((p) => p.price === 0 && !p.boss).map((p) => p.id);
+
+/** Stickers for the side of the hull (one per tank), bought once at the paint shop. */
+export const STICKERS: { id: string; name: string; price: number }[] = [
+  { id: "star", name: "Star", price: 500 },
+  { id: "bolt", name: "Lightning", price: 800 },
+  { id: "heart", name: "Heart", price: 800 },
+  { id: "flame", name: "Flames", price: 1200 },
+  { id: "skull", name: "Skull", price: 1500 },
+  { id: "dsc", name: "DSC", price: 2500 },
+];
+export const stickerById = (id: string) => STICKERS.find((s) => s.id === id);
+
+/** Horns (H, or Y on a controller): the classic one is free, the others are bought once. */
+export const HORNS: { id: string; name: string; price: number }[] = [
+  { id: "classic", name: "Classic", price: 0 },
+  { id: "truck", name: "Big Truck", price: 800 },
+  { id: "clown", name: "Clown", price: 800 },
+  { id: "tune", name: "Little Tune", price: 1500 },
+];
+export const hornById = (id: string) => HORNS.find((h) => h.id === id);
 
 export const paintById = (id: string) => PAINTS.find((p) => p.id === id);
 

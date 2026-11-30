@@ -1,5 +1,5 @@
 // Draws the world, the shops, the tank, particles, day and night, and the underground darkness.
-import { DAY, LED, SCANNER } from "./config";
+import { DAY, LED, SCANNER, WORM } from "./config";
 import { ITEMS } from "./items";
 import { drawSky } from "./sky";
 import { drawTank } from "./tank";
@@ -64,6 +64,7 @@ export class Renderer {
    * co-op. Two players share the screen while they are close; once they drive apart it splits in two.
    */
   draw(game: Game, dt: number, follow: number[] = [game.me]) {
+    this.frameDt = Math.min(0.1, dt);
     // tile size from the zoom setting, rounded to whole pixels so the pixel art stays sharp
     const ts = Math.max(16, Math.round(this.baseTs * settings.zoom));
     if (ts !== this.ts) {
@@ -170,7 +171,7 @@ export class Renderer {
       drawTank(g, cx, cy, ts, {
         ...game.levels, angle: t.angle, spin: t.spin, track: t.track,
         // underground you look down on the tank; on the surface you see it from the side
-        top: game.underground, paint: t.paint,
+        top: game.underground, paint: t.paint, sticker: t.sticker,
         fill: game.carried / game.cargoCap, fillColors: game.cargoColors(),
         fuel: game.fuel / game.tank,
       });
@@ -179,6 +180,7 @@ export class Renderer {
     this.darkness(game, camX, camY, spots);
     game.players.forEach((t, i) => { if (t.scanTime > 0 && !t.remote) this.scan(game, i, camX, camY); });
     if (game.glint) this.glint(game, camX, camY);
+    if (game.worm) this.worm(game, camX, camY);
 
     if (tags) {
       // P1 / P2 over each tank, so you can tell them apart
@@ -310,6 +312,193 @@ export class Renderer {
       }
     }
     g.globalAlpha = 1;
+  }
+
+  /** Where each part of the worm is drawn (in tiles): it glides towards its real tile, so it slithers instead of jumping. */
+  private wormPts: { x: number; y: number }[] = [];
+  private frameDt = 1 / 60;
+
+  /**
+   * The Magma Worm: one smooth body of dark armour plates with glowing magma seams and spikes along its back,
+   * thick behind the head and thin at the tail, and a head that faces where it swims: horns, glowing slit eyes and
+   * jaws that snap. Drawn over the dark, so you always see it coming; it flashes white when it's been hit.
+   */
+  private worm(game: Game, camX: number, camY: number) {
+    const { g, ts } = this, w = game.worm!, time = game.time;
+    // glide every point towards its tile (a respawn far away jumps straight there)
+    const target = w.segs.map(([c, r]) => ({ x: c + 0.5, y: r + 0.5 }));
+    if (this.wormPts.length !== target.length || Math.hypot(this.wormPts[0].x - target[0].x, this.wormPts[0].y - target[0].y) > 3) {
+      this.wormPts = target.map((p) => ({ ...p }));
+    }
+    const k = 1 - Math.exp(-this.frameDt * 9);
+    this.wormPts.forEach((p, i) => { p.x += (target[i].x - p.x) * k; p.y += (target[i].y - p.y) * k; });
+    // a gentle sideways wave along the body, as if it's swimming
+    const pts = this.wormPts.map((p, i, all) => {
+      const n = all[Math.min(i + 1, all.length - 1)], q = all[Math.max(i - 1, 0)];
+      let dx = q.x - n.x, dy = q.y - n.y;
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len; dy /= len;
+      const wave = Math.sin(time * 5 - i * 0.9) * 0.12 * Math.min(1, i / 2);
+      return { x: (p.x - dy * wave) * ts - camX, y: (p.y + dx * wave) * ts - camY, dx, dy };
+    });
+    const [hx, hy] = [pts[0].x, pts[0].y];
+    if (hx < -ts * 8 || hy < -ts * 8 || hx > this.w + ts * 8 || hy > this.h + ts * 8) return;
+    const flash = w.hurt > 0 && Math.floor(time * 14) % 2 === 0;
+    const width = (i: number) => ts * (0.78 - (0.5 * i) / Math.max(1, pts.length - 1)); // thick behind the head, thin at the tail
+    g.save();
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    // a hot glow under the whole body
+    g.globalCompositeOperation = "lighter";
+    for (const p of pts) {
+      const gl = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, ts * 1.1);
+      gl.addColorStop(0, "rgba(255,110,30,.28)");
+      gl.addColorStop(1, "rgba(255,110,30,0)");
+      g.fillStyle = gl;
+      g.fillRect(p.x - ts * 1.1, p.y - ts * 1.1, ts * 2.2, ts * 2.2);
+    }
+    g.globalCompositeOperation = "source-over";
+    // the body, tail first: a dark rim, the armour, a lighter back ridge
+    const stroke = (color: string, scale: number, off = 0) => {
+      for (let i = pts.length - 1; i > 0; i--) {
+        const p = pts[i], q = pts[i - 1];
+        g.strokeStyle = color;
+        g.lineWidth = width(i) * scale;
+        g.beginPath();
+        g.moveTo(p.x - p.dy * off * ts, p.y + p.dx * off * ts);
+        g.lineTo(q.x - q.dy * off * ts, q.y + q.dx * off * ts);
+        g.stroke();
+      }
+    };
+    stroke("#1e0804", 1.18);
+    stroke(flash ? "#ffffff" : "#5a1a0c", 1);
+    stroke(flash ? "#ffffff" : "#8a2a12", 0.62, -0.06);
+    stroke(flash ? "#ffffff" : "#b8441c", 0.22, -0.16);
+    // armour plates: a curved plate edge across the body every half tile, with glowing magma in the seam
+    for (let i = pts.length - 1; i >= 1; i--) {
+      for (const t of [0, 0.5]) {
+        const p = pts[i], q = pts[i - 1];
+        const x = p.x + (q.x - p.x) * t, y = p.y + (q.y - p.y) * t, ww = width(i) * 0.5;
+        const ang = Math.atan2(q.y - p.y, q.x - p.x);
+        g.strokeStyle = flash ? "#ffffff" : "#ffb347";
+        g.lineWidth = Math.max(1.2, ts * 0.045);
+        g.shadowColor = "#ff7a1a";
+        g.shadowBlur = ts * 0.25;
+        g.beginPath();
+        g.arc(x - Math.cos(ang) * ww * 0.6, y - Math.sin(ang) * ww * 0.6, ww, ang - 1.05, ang + 1.05);
+        g.stroke();
+        g.shadowBlur = 0;
+        // a spike on its back
+        const sx = x - p.dy * ww * 0.95, sy = y + p.dx * ww * 0.95, len = ww * 0.55;
+        g.fillStyle = flash ? "#ffffff" : "#2a0c06";
+        g.beginPath();
+        g.moveTo(sx + Math.cos(ang) * len * 0.45, sy + Math.sin(ang) * len * 0.45);
+        g.lineTo(sx - p.dy * len - Math.cos(ang) * len * 0.3, sy + p.dx * len - Math.sin(ang) * len * 0.3);
+        g.lineTo(sx - Math.cos(ang) * len * 0.45, sy - Math.sin(ang) * len * 0.45);
+        g.closePath();
+        g.fill();
+      }
+    }
+    // the head, turned the way it swims
+    const fwd = Math.atan2(pts[0].y - pts[1].y, pts[0].x - pts[1].x) || 0;
+    g.translate(hx, hy);
+    g.rotate(fwd);
+    const R = ts * 0.62;
+    // horns curving back
+    g.fillStyle = flash ? "#ffffff" : "#2a0c06";
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(-R * 0.1, side * R * 0.55);
+      g.quadraticCurveTo(-R * 0.9, side * R * 1.25, -R * 1.25, side * R * 0.95);
+      g.quadraticCurveTo(-R * 0.7, side * R * 0.8, -R * 0.35, side * R * 0.35);
+      g.closePath();
+      g.fill();
+    }
+    // skull: dark rim, armour, a lighter brow ridge
+    g.fillStyle = "#1e0804";
+    g.beginPath();
+    g.ellipse(0, 0, R * 1.08, R * 0.86, 0, 0, Math.PI * 2);
+    g.fill();
+    const skull = g.createLinearGradient(-R, -R, R, R);
+    skull.addColorStop(0, flash ? "#ffffff" : "#a8361a");
+    skull.addColorStop(1, flash ? "#ffffff" : "#4a1408");
+    g.fillStyle = skull;
+    g.beginPath();
+    g.ellipse(0, 0, R, R * 0.78, 0, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = flash ? "#ffffff" : "#ffb347";
+    g.lineWidth = Math.max(1.2, ts * 0.04);
+    g.beginPath();
+    g.arc(-R * 0.35, 0, R * 0.62, -0.9, 0.9);
+    g.stroke();
+    // jaws: two mandibles at the front that open and close, with teeth
+    const bite = (Math.sin(time * 6) * 0.5 + 0.5) * 0.45;
+    for (const side of [-1, 1]) {
+      g.save();
+      g.translate(R * 0.75, side * R * 0.22);
+      g.rotate(side * (0.15 + bite));
+      g.fillStyle = flash ? "#ffffff" : "#2a0c06";
+      g.beginPath();
+      g.moveTo(0, -side * R * 0.12);
+      g.quadraticCurveTo(R * 0.75, side * R * 0.05, R * 0.6, side * R * 0.38);
+      g.lineTo(0, side * R * 0.25);
+      g.closePath();
+      g.fill();
+      g.fillStyle = "#fff1c4";
+      for (let t = 0; t < 3; t++) {
+        const tx = R * (0.12 + t * 0.15);
+        g.beginPath();
+        g.moveTo(tx, -side * R * 0.02);
+        g.lineTo(tx + R * 0.05, side * R * 0.12);
+        g.lineTo(tx + R * 0.1, -side * R * 0.02);
+        g.fill();
+      }
+      g.restore();
+    }
+    // the inside of its mouth glows
+    const mouth = g.createRadialGradient(R * 0.85, 0, 0, R * 0.85, 0, R * 0.45);
+    mouth.addColorStop(0, `rgba(255,220,120,${0.5 + bite})`);
+    mouth.addColorStop(1, "rgba(255,90,20,0)");
+    g.fillStyle = mouth;
+    g.beginPath();
+    g.arc(R * 0.85, 0, R * 0.45, 0, Math.PI * 2);
+    g.fill();
+    // glowing slit eyes
+    for (const side of [-1, 1]) {
+      g.save();
+      g.translate(R * 0.3, side * R * 0.38);
+      g.shadowColor = "#ffd21f";
+      g.shadowBlur = ts * 0.3;
+      g.fillStyle = "#ffe14d";
+      g.beginPath();
+      g.ellipse(0, 0, R * 0.2, R * 0.13, side * 0.35, 0, Math.PI * 2);
+      g.fill();
+      g.shadowBlur = 0;
+      g.fillStyle = "#7a0d00";
+      g.beginPath();
+      g.ellipse(R * 0.03, 0, R * 0.04, R * 0.11, side * 0.35, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+    g.restore();
+    // its name and health over its head
+    const bw = ts * 1.9, bx = hx - bw / 2, by = hy - ts * 1.25;
+    g.fillStyle = "rgba(10,6,4,.75)";
+    g.beginPath();
+    g.roundRect(bx - 3, by - ts * 0.3, bw + 6, ts * 0.5, 6);
+    g.fill();
+    g.font = `800 ${Math.round(ts * 0.2)}px system-ui, sans-serif`;
+    g.textAlign = "center";
+    g.fillStyle = "#ffcf7a";
+    g.fillText("MAGMA WORM", hx, by - ts * 0.06);
+    g.fillStyle = "#3a1208";
+    g.fillRect(bx, by + ts * 0.02, bw, ts * 0.1);
+    const hp = g.createLinearGradient(bx, 0, bx + bw, 0);
+    hp.addColorStop(0, "#ff3d1a");
+    hp.addColorStop(1, "#ffb347");
+    g.fillStyle = hp;
+    g.fillRect(bx, by + ts * 0.02, bw * (w.hp / WORM.hp), ts * 0.1);
+    g.textAlign = "left";
   }
 
   /** A glinting vein: its ores show through the dark with sparkles twinkling on them. */
@@ -587,6 +776,131 @@ export class Renderer {
         g.fillRect(x + cx * ts + ts * 0.1, ground - ts * 0.66, ts * 0.45, ts * 0.14);
       }
       enamel("MARKET", x + bw / 2, ground - ts * 2.55, "#f4efe2", "#2f4a3a");
+    } else if (b.key === "smelter") {
+      // a 1940s foundry: brick walls under a cream band with steel-blue trim, an art-deco crown holding the sign,
+      // a tall riveted chimney, factory windows, and a furnace whose arched mouth goes right down to the ground
+      const top = ground - ts * 2.6, trim = "#34495a", now = performance.now() / 1000;
+      // the chimney first, behind the roof line, with steel bands and a cap, and a little smoke
+      const chX = x + bw - ts * 1.25, chW = ts * 0.7;
+      bricks(chX, ground - ts * 4.4, chW, ts * 4.4, "#8a4632", "#6b3424");
+      g.fillStyle = trim;
+      for (const by of [3.6, 2.95]) g.fillRect(chX - ts * 0.05, ground - ts * by, chW + ts * 0.1, ts * 0.1);
+      g.fillRect(chX - ts * 0.1, ground - ts * 4.5, chW + ts * 0.2, ts * 0.14);
+      for (let k = 0; k < 3; k++) {
+        const p = (now * 0.25 + k / 3) % 1;
+        g.fillStyle = `rgba(120,120,130,${0.35 * (1 - p)})`;
+        g.beginPath();
+        g.arc(chX + chW / 2 + Math.sin(p * 6 + k) * ts * 0.2 + p * ts * 0.5, ground - ts * (4.6 + p * 1.4), ts * (0.18 + p * 0.3), 0, Math.PI * 2);
+        g.fill();
+      }
+      // the main hall
+      const hx = x + ts * 0.1, hw = bw - ts * 1.25;
+      bricks(hx, top, hw, ts * 2.6, "#9a4a32", "#7a3826");
+      g.fillStyle = "#efe6cf";
+      g.fillRect(hx, top, hw, ts * 0.45);
+      g.fillStyle = trim;
+      g.fillRect(hx, top + ts * 0.45, hw, ts * 0.08);
+      g.fillRect(hx - ts * 0.08, top - ts * 0.08, hw + ts * 0.16, ts * 0.1);
+      // stepped art-deco crown over the furnace, with three fins
+      const cx = hx + hw * 0.42;
+      for (const [w2, h2] of [[ts * 2.8, ts * 0.38], [ts * 1.7, ts * 0.72]] as const) {
+        g.fillStyle = "#efe6cf";
+        g.fillRect(cx - w2 / 2, top - h2, w2, h2);
+        g.fillStyle = trim;
+        g.fillRect(cx - w2 / 2 - ts * 0.05, top - h2 - ts * 0.06, w2 + ts * 0.1, ts * 0.07);
+      }
+      for (const dx of [-0.5, 0, 0.5]) g.fillRect(cx + dx * ts - ts * 0.03, top - ts * 0.3, ts * 0.06, ts * 0.26);
+      // the furnace: an iron arch from the ground up, riveted, full of fire
+      const fw = ts * 1.75, fx = cx - fw / 2, fh = ts * 1.75;
+      g.fillStyle = "#23272e";
+      g.beginPath();
+      g.roundRect(fx - ts * 0.14, ground - fh - ts * 0.14, fw + ts * 0.28, fh + ts * 0.14, [fw / 2 + ts * 0.14, fw / 2 + ts * 0.14, 0, 0]);
+      g.fill();
+      const fl = 0.8 + Math.sin(now * 9) * 0.1 + Math.sin(now * 23) * 0.05;
+      const fire = g.createLinearGradient(0, ground - fh, 0, ground);
+      fire.addColorStop(0, `rgba(160,40,10,${fl})`);
+      fire.addColorStop(0.45, `rgba(255,120,30,${fl})`);
+      fire.addColorStop(1, `rgba(255,226,140,${fl})`);
+      g.fillStyle = fire;
+      g.beginPath();
+      g.roundRect(fx, ground - fh, fw, fh, [fw / 2, fw / 2, 0, 0]);
+      g.fill();
+      // a crucible glowing in the fire, and rivets on the arch
+      g.fillStyle = "#3a3f48";
+      g.beginPath();
+      g.roundRect(cx - ts * 0.32, ground - ts * 0.62, ts * 0.64, ts * 0.5, [0, 0, ts * 0.12, ts * 0.12]);
+      g.fill();
+      g.fillStyle = "#ffe28a";
+      g.fillRect(cx - ts * 0.27, ground - ts * 0.62, ts * 0.54, ts * 0.09);
+      g.fillStyle = "#6b7380";
+      for (let k = 0; k <= 6; k++) {
+        const a = Math.PI + (k / 6) * Math.PI, r = fw / 2 + ts * 0.07;
+        g.beginPath();
+        g.arc(cx + Math.cos(a) * r, ground - fh + fw / 2 + Math.sin(a) * r, ts * 0.04, 0, Math.PI * 2);
+        g.fill();
+      }
+      // the glow spills onto the ground in front
+      const spill = g.createRadialGradient(cx, ground, 0, cx, ground, ts * 1.6);
+      spill.addColorStop(0, `rgba(255,150,50,${0.35 * fl})`);
+      spill.addColorStop(1, "rgba(255,150,50,0)");
+      g.fillStyle = spill;
+      g.fillRect(cx - ts * 1.6, ground - ts * 0.6, ts * 3.2, ts * 0.6);
+      // tall factory windows with small panes
+      const wx = hx + hw - ts * 1.0;
+      g.fillStyle = "#efe6cf";
+      g.fillRect(wx - ts * 0.08, top + ts * 0.75, ts * 0.86, ts * 1.2);
+      glow(wx, top + ts * 0.83, ts * 0.7, ts * 1.04);
+      g.fillStyle = trim;
+      for (const k of [1, 2]) g.fillRect(wx, top + ts * 0.83 + k * ts * 0.346, ts * 0.7, ts * 0.04);
+      g.fillRect(wx + ts * 0.33, top + ts * 0.83, ts * 0.04, ts * 1.04);
+      // bars stacked on a pallet by the wall
+      g.fillStyle = "#7a5634";
+      g.fillRect(hx + hw - ts * 1.05, ground - ts * 0.1, ts * 0.85, ts * 0.1);
+      for (const [i, col] of [[0, "#d9773a"], [1, "#c9a588"], [2, "#ffcf3a"]] as const) {
+        const bx = hx + hw - ts * (1.0 - (i % 2) * 0.12);
+        g.fillStyle = col;
+        g.fillRect(bx, ground - ts * (0.24 + i * 0.13), ts * 0.62, ts * 0.12);
+        g.fillStyle = "rgba(255,255,255,.35)";
+        g.fillRect(bx, ground - ts * (0.24 + i * 0.13), ts * 0.62, ts * 0.03);
+      }
+      enamel("SMELTER", cx, top - ts * 0.37, trim, "#ffcf7a", 0.95);
+    } else if (b.key === "contracts") {
+      // a little wooden office with a notice board full of orders and a bell by the door
+      g.fillStyle = "#8a6440";
+      g.fillRect(x + ts * 0.25, ground - ts * 2.1, bw - ts * 0.5, ts * 2.1);
+      g.fillStyle = "#6e4d30";
+      for (let i = 1; i < 6; i++) g.fillRect(x + ts * 0.25, ground - ts * 2.1 + i * ts * 0.35, bw - ts * 0.5, ts * 0.04);
+      // a pitched roof
+      g.fillStyle = "#4a3a30";
+      g.beginPath();
+      g.moveTo(x + ts * 0.05, ground - ts * 2.05);
+      g.lineTo(x + bw / 2, ground - ts * 2.85);
+      g.lineTo(x + bw - ts * 0.05, ground - ts * 2.05);
+      g.closePath();
+      g.fill();
+      // the notice board with pinned papers
+      g.fillStyle = "#c9a26a";
+      g.fillRect(x + ts * 0.5, ground - ts * 1.75, ts * 1.6, ts * 1.0);
+      g.strokeStyle = "#5a3e24";
+      g.lineWidth = ts * 0.06;
+      g.strokeRect(x + ts * 0.5, ground - ts * 1.75, ts * 1.6, ts * 1.0);
+      [[0.6, 1.62, "#f4efe2"], [1.05, 1.55, "#fff7c2"], [1.5, 1.65, "#f4efe2"], [0.75, 1.15, "#ffe0d6"], [1.3, 1.1, "#f4efe2"]].forEach(([px, py, col]) => {
+        g.fillStyle = col as string;
+        g.fillRect(x + ts * (px as number), ground - ts * (py as number), ts * 0.38, ts * 0.42);
+        g.fillStyle = "#c63d2f";
+        g.fillRect(x + ts * ((px as number) + 0.16), ground - ts * (py as number) - ts * 0.03, ts * 0.06, ts * 0.06);
+        g.fillStyle = "rgba(0,0,0,.35)";
+        for (let l = 0; l < 3; l++) g.fillRect(x + ts * ((px as number) + 0.05), ground - ts * ((py as number) - 0.12 - l * 0.09), ts * 0.28, ts * 0.025);
+      });
+      // the door and a bell
+      g.fillStyle = "#3b2414";
+      g.fillRect(x + bw - ts * 1.35, ground - ts * 1.45, ts * 0.85, ts * 1.45);
+      glow(x + bw - ts * 1.25, ground - ts * 1.3, ts * 0.65, ts * 0.35);
+      g.fillStyle = "#d4a017";
+      g.beginPath();
+      g.arc(x + bw - ts * 0.3, ground - ts * 1.55, ts * 0.12, Math.PI, 0);
+      g.fill();
+      enamel("CONTRACTS", x + bw / 2, ground - ts * 2.25, "#f4efe2", "#5a3e24", 0.78);
     } else if (b.key === "paint") {
       // a small brick shop with a giant brush over the door and a window full of paint cans
       bricks(x + ts * 0.25, ground - ts * 2.4, bw - ts * 0.5, ts * 2.4, "#9b4a3a", "#7c3a2c");

@@ -115,20 +115,22 @@ export function hardnessOf(t: number, row: number): number {
 
 export const diggable = (t: number) => t !== AIR && t !== BEDROCK && t !== CONCRETE && t !== LAVA;
 
-export type BuildingKey = "fuel" | "market" | "paint" | "garage";
+export type BuildingKey = "fuel" | "market" | "paint" | "garage" | "smelter" | "contracts";
 export interface Building { key: BuildingKey; name: string; c0: number; c1: number }
 /** The concrete platform with the shops sits in the middle, with as much mine to the left as to the right. */
-const PAD_W = 37;
+const PAD_W = 54;
 export const PAD0 = Math.floor((W - PAD_W) / 2), PAD1 = PAD0 + PAD_W - 1;
 /** Shops on the surface (tile columns c0..c1), placed on the platform, left to right. */
 export const BUILDINGS: Building[] = [
   { key: "paint", name: "Paint Shop", c0: PAD0 + 2, c1: PAD0 + 6 },
   { key: "market", name: "Market", c0: PAD0 + 10, c1: PAD0 + 15 },
-  { key: "garage", name: "Garage", c0: PAD0 + 19, c1: PAD0 + 26 },
-  { key: "fuel", name: "Fuel Station", c0: PAD0 + 30, c1: PAD0 + 34 },
+  { key: "contracts", name: "Contract Office", c0: PAD0 + 19, c1: PAD0 + 23 },
+  { key: "garage", name: "Garage", c0: PAD0 + 27, c1: PAD0 + 34 },
+  { key: "smelter", name: "Smelter", c0: PAD0 + 38, c1: PAD0 + 43 },
+  { key: "fuel", name: "Fuel Station", c0: PAD0 + 47, c1: PAD0 + 51 },
 ];
 /** You start, and respawn, in front of the garage door. */
-export const SPAWN_COL = PAD0 + 22;
+export const SPAWN_COL = PAD0 + 30;
 /** The teleport home puts you right in the market's doorway. */
 export const MARKET_DOOR = PAD0 + 12;
 

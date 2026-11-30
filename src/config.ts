@@ -153,6 +153,14 @@ export const HEAT = { from: 600, base: 0.35, perLayer: 1.5, lava: 8, core: 2.5 }
 export const GAS_BLAST = { first: 25, more: 10, max: 45 };
 export const REPAIR_KIT_HULL = 25;
 export const JERRYCAN_FUEL = 0.25;
+/**
+ * The Magma Worm, boss of The Core. It swims through lava (a step every `step` s), pushes lava at you every
+ * `spit` s and bites a tank next to its head. Water on it does `water` damage per block, dynamite `dynamite`;
+ * after a hit it dives and comes back `back` s later. It shows up `every` s or so while you're in The Core.
+ */
+export const WORM = { hp: 12, length: 7, step: 0.45, spit: 4, bite: 12, biteEvery: 1.6, water: 2, dynamite: 4, back: 8, every: 25, reward: 5000 };
+/** Pressing the horn again only works after this many seconds. */
+export const HORN_GAP = 0.8;
 /** Lava runs into tunnels you open next to it: one block every `step` seconds, at most `reach` blocks from where it was. */
 export const LAVA_FLOW = { step: 0.35, reach: 10 };
 /** Everything you sell is worth this share of its list price (the game got 20% stingier). */

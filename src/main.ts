@@ -61,6 +61,7 @@ const net: Net = new Net(game, {
   achievement: (a, tier, reward) => ui.achievement(a, tier, reward),
   stranded: (why) => ui.open("rescue", why, game.me),
   ping: (kind) => sound.ping(kind),
+  horn: (kind) => sound.horn(kind),
 });
 
 /** Player 2 pressed a button on the device they want to play with. */
@@ -149,6 +150,11 @@ game.onPing = (kind, player) => {
   if (game.players[player]?.remote) net.toGuest("ping", { k: kind });
   else sound.ping(kind);
 };
+game.onHorn = (horn, player) => {
+  sound.horn(horn);
+  // the host's own horn is heard by the guest too (a guest's horn already played on the guest's side)
+  if (!game.players[player]?.remote) net.toGuest("horn", { k: horn });
+};
 game.onAchievement = (a, tier, reward) => {
   ui.achievement(a, tier, reward);
   net.toGuest("ach", { id: a.id, tier, reward });
@@ -213,6 +219,11 @@ addEventListener("keydown", (e) => {
     return;
   }
   const act = actionFor(k);
+  if (act === "horn") {
+    if (!e.repeat) { const t = tankOf(player); game.as(t, () => game.honk()); }
+    e.preventDefault();
+    return;
+  }
   if (act === "skill1" || act === "skill2") {
     if (!e.repeat) skill(player, act === "skill1" ? 0 : 1);
     e.preventDefault();
@@ -257,7 +268,8 @@ const padHandlers = {
     if (b === PAD.A) ui.handleKey(keys.interact, false, tank);
     else if (b === PAD.X || b === PAD.BACK) ui.handleKey(keys.inventory, false, tank);
     else if (b === PAD.START) ui.handleKey("escape", false, tank);
-    else if (b === PAD.LB || b === PAD.Y) skill(player, 0);
+    else if (b === PAD.LB) skill(player, 0);
+    else if (b === PAD.Y) { const t = tankOf(player); game.as(t, () => game.honk()); }
     else if (b === PAD.RB) skill(player, 1);
   },
   nav: (_pad: number, dir: Dir) => { if (ui.isOpen()) ui.padNav(dir); },

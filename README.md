@@ -24,7 +24,7 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
   Both are remembered in the browser.
 - **Sound:** a diesel engine that revs with your tank (and a grinding drill) plus music (a march on the title screen, a calm tune while you play), all
   made in the browser (Web Audio, no sound files). Esc → Options has a volume slider for the music and the engine.
-- **Controller:** left stick or d-pad drives, `A` uses a shop, `X` opens the inventory, `LB` / `RB` use skill slot 1 / 2,
+- **Controller:** left stick or d-pad drives, `A` uses a shop, `X` opens the inventory, `LB` / `RB` use skill slot 1 / 2, `Y` honks,
   `Start` opens the menu. In menus the d-pad moves, `A` selects and `B` goes back.
 
 ## Co-op
@@ -67,15 +67,21 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
   drill them out; lava veins from 4000 m can't be drilled or driven through. Open a tunnel next to lava and it runs
   in: down first, otherwise sideways, up to 10 blocks. Dynamite never gets rid of lava (a beam over lava goes, the
   lava stays). At the very bottom lies a floor of lava nobody gets through.
-- **Market** (tabs Buy, Sell, Contracts, Teleports): Teleport Home, Repair Kit (+25% hull), Jerrycan, Dynamite (blows
+- **Market** (tabs Buy, Sell, Teleports): Teleport Home, Repair Kit (+25% hull), Jerrycan, Dynamite (blows
   up the 3×3 blocks around you, dearer the deeper you have been), Lift Beacon (your own teleport point, up to 3;
   remove one for €500 in the Teleports tab), Support Beam (€200, fills the open spot in front of you, also over lava),
   the LED light (three levels, each one brighter) and the Tow Cable. Everything you sell is worth 20% less than it
   used to be.
 - **Tow cable (co-op):** stand next to a teammate who ran out of fuel and press Use; they follow you on the cable
   until you reach the surface.
-- **Contracts** (Market → Contracts): every morning up to three orders like "deliver 20 iron within 2 days", paying
+- **Contract Office:** every morning up to three orders like "deliver 20 iron within 2 days" (or bars), paying
   20% more than the market.
+- **Smelter:** 5 ore and 1 coal make a bar (copper, iron, silver, gold, cobalt) worth 1.5× the ore that went in.
+- **Paint Shop:** colours per part, a sticker for the hull (star, lightning, heart, flames, skull, DSC) and a horn
+  (classic, big truck, clown, little tune). Honk with `H` (`Y` on a controller); online your friend hears it too.
+- **The Magma Worm** lives in The Core: it swims through the lava, pushes lava at you and bites when it's close.
+  The Water Cannon (on the lava it's in) and dynamite (close to it) hurt it; after every hit it dives and comes back.
+  Beat it for €5,000, the Magma paint colour and the title Wormslayer.
 - **Random events** while you're underground: a vein of ore starts to glint (double ore for a while), or an old
   miner's crate is buried nearby (up to €200 and a few ores, no better than gold; crates glow in the dark and ping
   when you drive over them).

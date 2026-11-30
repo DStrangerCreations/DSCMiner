@@ -168,6 +168,31 @@ class Sound {
    * A clear little ping: a bell for a fossil or relic (two notes going up), a coin-like chime for a crate.
    * Sine tones with a quiet overtone and a quick, soft fade, so it sounds clean over the engine.
    */
+  /** The tank's horn: a two-tone classic, a deep truck horn, a clown's double honk or a little tune. */
+  horn(kind: string) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running") return;
+    const tone = (f: number, at: number, len: number, type: OscillatorType, level: number, bend = 1) => {
+      const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+      o.type = type;
+      o.frequency.setValueAtTime(f, t);
+      if (bend !== 1) o.frequency.exponentialRampToValueAtTime(f * bend, t + len);
+      lp.type = "lowpass";
+      lp.frequency.value = 2400;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(level, t + 0.02);
+      g.gain.setValueAtTime(level, t + len - 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(lp).connect(g).connect(this.fx);
+      o.start(t);
+      o.stop(t + len + 0.05);
+    };
+    if (kind === "truck") for (const f of [174.6, 220, 261.6]) tone(f, 0, 0.75, "sawtooth", 0.07, 0.97);
+    else if (kind === "clown") { tone(523, 0, 0.18, "square", 0.08, 0.6); tone(523, 0.24, 0.24, "square", 0.08, 0.55); }
+    else if (kind === "tune") [392, 392, 523, 659].forEach((f, i) => tone(f, i * 0.13, i === 3 ? 0.35 : 0.11, "square", 0.07));
+    else { tone(440, 0, 0.35, "square", 0.06); tone(554, 0, 0.35, "square", 0.06); }
+  }
+
   ping(kind: "relic" | "crate") {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== "running") return;

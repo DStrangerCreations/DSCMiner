@@ -512,3 +512,14 @@ kbd.py { background: #e8a700; color: #1a1300; }
 .sb.sk-water { --c: #3fa9ff; }
 /* the bottom of the mine: the label sits just above the end of the bar */
 .dm-mark.end { transform: translateY(-12px); }
+
+/* paint shop: stickers and horns */
+.looks { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.looks .look { padding: 7px 12px; font-size: 13px; display: inline-flex; gap: 8px; align-items: center; }
+.looks .look.on { border-color: var(--yellow); color: var(--yellow); }
+.looks .look.locked span { color: var(--yellow); font-weight: 700; }
+.sub small { font-weight: 400; color: var(--dim); font-size: 12px; }
+/* smelter rows: two buttons */
+.buyrow.smelt button { min-width: 74px; }
+/* rows with two buttons: smelt 1 / all, and teleport / remove a lift beacon */
+.buyrow.smelt, .buyrow.tp { grid-template-columns: 40px 1fr auto auto; }
