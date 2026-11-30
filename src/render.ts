@@ -1336,7 +1336,7 @@ export class Renderer {
       g.closePath();
       g.fill();
       // the notice board: nearly the whole wall left of the door, full of pinned orders
-      const nbx = x + ts * 0.42, nby = ground - ts * 1.95, nbw = bw - ts * 1.95, nbh = ts * 1.6;
+      const nbx = x + ts * 0.55, nby = ground - ts * 1.78, nbw = bw - ts * 2.2, nbh = ts * 1.5;
       g.fillStyle = "#c9a26a";
       g.fillRect(nbx, nby, nbw, nbh);
       g.strokeStyle = "#5a3e24";
