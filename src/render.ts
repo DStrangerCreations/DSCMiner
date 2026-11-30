@@ -22,13 +22,15 @@ export class Renderer {
   private dg: CanvasRenderingContext2D;
   ts = 48;
   private baseTs = 48;
+  /** Width of the view being drawn (half the screen when it is split), and the full screen size. */
   private w = 0;
   private h = 0;
+  private fullW = 0;
   private dpr = 1;
-  private camX = 0;
-  private camY = 0;
-  private camReady = false;
-  private angle = 0;
+  /** One camera per view: the second is only used while the screen is split. */
+  private cams = [{ x: 0, y: 0, ready: false }, { x: 0, y: 0, ready: false }];
+  /** Two players far apart: each gets half the screen. */
+  split = false;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.g = canvas.getContext("2d")!;
@@ -41,7 +43,7 @@ export class Renderer {
   private resize() {
     // low graphics: one canvas pixel per screen pixel, also on sharp (high-DPI) screens
     this.dpr = settings.low ? 1 : Math.min(devicePixelRatio || 1, 2);
-    this.w = innerWidth;
+    this.w = this.fullW = innerWidth;
     this.h = innerHeight;
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
@@ -54,28 +56,78 @@ export class Renderer {
     this.baseTs = this.h < 650 ? 32 : this.h > 1250 ? 64 : 48;
   }
 
-  draw(game: Game, dt: number) {
+  /**
+   * Draws the game. `follow` lists the tanks this screen keeps in view: one, or both players of local
+   * co-op. Two players share the screen while they are close; once they drive apart it splits in two.
+   */
+  draw(game: Game, dt: number, follow: number[] = [game.me]) {
     // tile size from the zoom setting, rounded to whole pixels so the pixel art stays sharp
     const ts = Math.max(16, Math.round(this.baseTs * settings.zoom));
     if (ts !== this.ts) {
-      // keep the camera on the same spot when zooming
-      this.camX *= ts / this.ts;
-      this.camY *= ts / this.ts;
+      // keep the cameras on the same spot when zooming
+      for (const c of this.cams) {
+        c.x *= ts / this.ts;
+        c.y *= ts / this.ts;
+      }
       this.ts = ts;
     }
-    const { g, w, h } = this;
-    // camera follows the tank smoothly, clamped to the world
-    const tx = clamp(game.cx * ts - w / 2, 0, Math.max(0, W * ts - w));
-    const ty = clamp(game.cy * ts - h / 2, -3 * ts, H * ts - h);
-    const k = this.camReady ? 1 - Math.exp(-dt * 9) : 1;
-    this.camX += (tx - this.camX) * k;
-    this.camY += (ty - this.camY) * k;
-    this.camReady = true;
-    const camX = Math.round(W * ts < w ? -(w - W * ts) / 2 : this.camX);
-    const camY = Math.round(this.camY);
+    // turn every tank smoothly towards its new direction; turning around is an instant flip
+    for (const t of game.players) {
+      const target = ANGLE[t.dir];
+      const diff = Math.atan2(Math.sin(target - t.angle), Math.cos(target - t.angle));
+      t.angle = Math.abs(Math.abs(diff) - Math.PI) < 0.01 ? target : t.angle + diff * (1 - Math.exp(-dt * 16));
+    }
+    const pos = (i: number) => game.as(i, () => [game.cx, game.cy]);
+    const W0 = this.fullW, H0 = this.h;
+    let views: { x: number; w: number; tanks: number[]; cam: number }[] = [{ x: 0, w: W0, tanks: follow, cam: 0 }];
+    if (follow.length > 1) {
+      const [a, b] = follow.map(pos);
+      // a little slack so the screen doesn't flick between split and shared at the edge
+      const f = this.split ? 0.5 : 0.62;
+      this.split = Math.abs(a[0] - b[0]) * ts > W0 * f || Math.abs(a[1] - b[1]) * ts > H0 * f;
+      if (this.split) {
+        const [left, right] = a[0] <= b[0] ? follow : [follow[1], follow[0]];
+        if (!this.cams[1].ready) Object.assign(this.cams[1], this.cams[0]);
+        views = [{ x: 0, w: Math.floor(W0 / 2), tanks: [left], cam: 0 }, { x: Math.floor(W0 / 2), w: W0 - Math.floor(W0 / 2), tanks: [right], cam: 1 }];
+      } else this.cams[1].ready = false;
+    } else this.split = false;
 
+    const g = this.g;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.imageSmoothingEnabled = false;
+    for (const v of views) {
+      // the camera looks at the middle of its tanks, smoothly, clamped to the world
+      const ps = v.tanks.map(pos);
+      const mx = ps.reduce((s, p) => s + p[0], 0) / ps.length, my = ps.reduce((s, p) => s + p[1], 0) / ps.length;
+      const cam = this.cams[v.cam];
+      const tx = clamp(mx * ts - v.w / 2, 0, Math.max(0, W * ts - v.w));
+      const ty = clamp(my * ts - H0 / 2, -3 * ts, H * ts - H0);
+      const k = cam.ready ? 1 - Math.exp(-dt * 9) : 1;
+      cam.x += (tx - cam.x) * k;
+      cam.y += (ty - cam.y) * k;
+      cam.ready = true;
+      g.save();
+      g.beginPath();
+      g.rect(v.x, 0, v.w, H0);
+      g.clip();
+      g.translate(v.x, 0);
+      this.w = v.w;
+      this.view(game, Math.round(W * ts < v.w ? -(v.w - W * ts) / 2 : cam.x), Math.round(cam.y), views.length > 1 || game.players.length > 1);
+      g.restore();
+    }
+    this.w = W0;
+    if (views.length > 1) {
+      // the line between the two halves
+      g.fillStyle = "rgba(0,0,0,.7)";
+      g.fillRect(views[1].x - 2, 0, 4, H0);
+      g.fillStyle = "rgba(255,210,31,.5)";
+      g.fillRect(views[1].x - 0.5, 0, 1, H0);
+    }
+  }
+
+  /** One view of the world from camera position (camX, camY); `tags` shows P1 / P2 over the tanks. */
+  private view(game: Game, camX: number, camY: number, tags: boolean) {
+    const { g, ts } = this;
     this.sky(game, camX, camY);
     this.tiles(game, camX, camY);
     for (const b of BUILDINGS) this.building(b, b.c0 * ts - camX, SURF * ts - camY, game.nightness);
@@ -89,28 +141,40 @@ export class Renderer {
     }
     g.globalAlpha = 1;
 
-    const shake = game.shake * 1.5;
-    const cx = game.cx * ts - camX + (Math.random() - 0.5) * shake;
-    const cy = game.cy * ts - camY + (Math.random() - 0.5) * shake;
-    // turn smoothly towards the new direction; turning around is an instant flip
-    const target = ANGLE[game.dir];
-    let diff = Math.atan2(Math.sin(target - this.angle), Math.cos(target - this.angle));
-    if (Math.abs(Math.abs(diff) - Math.PI) < 0.01) {
-      this.angle = target;
-      diff = 0;
-    }
-    this.angle += diff * (1 - Math.exp(-dt * 16));
-    if (!game.stranded || game.hull > 0) {
+    const spots: [number, number, Dir][] = [];
+    game.players.forEach((t, i) => game.as(i, () => {
+      const shake = t.shake * 1.5;
+      const cx = game.cx * ts - camX + (Math.random() - 0.5) * shake;
+      const cy = game.cy * ts - camY + (Math.random() - 0.5) * shake;
+      spots.push([cx, cy, t.dir]);
+      if (t.stranded && t.hull <= 0) return;
       drawTank(g, cx, cy, ts, {
-        ...game.levels, angle: this.angle, spin: game.spin, track: game.track,
+        ...game.levels, angle: t.angle, spin: t.spin, track: t.track,
         // underground you look down on the tank; on the surface you see it from the side
-        top: game.underground, paint: game.paint,
+        top: game.underground, paint: t.paint,
         fill: game.carried / game.cargoCap, fillColors: game.cargoColors(),
         fuel: game.fuel / game.tank,
       });
-    }
+    }));
 
-    this.darkness(game, camX, camY, cx, cy);
+    this.darkness(game, camX, camY, spots);
+
+    if (tags) {
+      // P1 / P2 over each tank, so you can tell them apart
+      g.font = `900 ${Math.round(ts * 0.26)}px system-ui, sans-serif`;
+      g.textAlign = "center";
+      spots.forEach(([x, y], i) => {
+        const label = `P${i + 1}`, tw = g.measureText(label).width + ts * 0.2, th = ts * 0.32, ty = y - ts * 0.85;
+        g.fillStyle = i ? "#ffd21f" : "#0090f8";
+        g.beginPath();
+        g.roundRect(x - tw / 2, ty - th / 2, tw, th, th / 3);
+        g.fill();
+        g.fillStyle = i ? "#1a1300" : "#fff";
+        g.textBaseline = "middle";
+        g.fillText(label, x, ty + 1);
+        g.textBaseline = "alphabetic";
+      });
+    }
 
     g.font = `800 ${Math.round(ts * 0.32)}px system-ui, sans-serif`;
     g.textAlign = "center";
@@ -451,7 +515,8 @@ export class Renderer {
 
   // ---------------------------------------------------------------- darkness: depth, night, and the lights that cut through it
 
-  private darkness(game: Game, camX: number, camY: number, cx: number, cy: number) {
+  /** `spots`: where each tank is on screen and which way it faces; every tank's headlight cuts through the dark. */
+  private darkness(game: Game, camX: number, camY: number, spots: [number, number, Dir][]) {
     const { dg, ts, w, h } = this;
     const night = game.nightness * 0.62;
     const dim = game.led ? LED.dark : 1;
@@ -477,16 +542,21 @@ export class Renderer {
       dg.fillRect(x - r, y - r, r * 2, r * 2);
     };
     const reach = game.led ? LED.light : 1;
-    light(cx, cy, ts * 2.6 * reach, 1);
-    const [ax, ay] = DIRS[game.dir];
-    light(cx + ax * 1.6 * ts * reach, cy + ay * 1.6 * ts * reach, ts * 4.8 * reach, 0.95);
+    for (const [cx, cy, dir] of spots) {
+      if (cx < -ts * 8 || cx > w + ts * 8 || cy < -ts * 8 || cy > h + ts * 8) continue;
+      light(cx, cy, ts * 2.6 * reach, 1);
+      const [ax, ay] = DIRS[dir];
+      light(cx + ax * 1.6 * ts * reach, cy + ay * 1.6 * ts * reach, ts * 4.8 * reach, 0.95);
+    }
     if (game.nightness > 0) {
       // the shops light up the platform at night
       for (const b of BUILDINGS) light(((b.c0 + b.c1 + 1) / 2) * ts - camX, SURF * ts - camY - ts, ts * 3.2, 0.7 * game.nightness);
     }
-    // scale the half-size layer up smoothly (the rest of the game is drawn as crisp pixels)
+    // scale the half-size layer up smoothly (the rest of the game is drawn as crisp pixels);
+    // only the part this view used (a split view is narrower than the screen)
+    const k = this.dpr / 2;
     this.g.imageSmoothingEnabled = true;
-    this.g.drawImage(this.dark, 0, 0, w, h);
+    this.g.drawImage(this.dark, 0, 0, Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), 0, 0, w, h);
     this.g.imageSmoothingEnabled = false;
   }
 }

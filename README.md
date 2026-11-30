@@ -22,6 +22,17 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - `I`: inventory · `E`: use a shop on the surface · `Esc`: menu (Resume, Save game, Options)
 - Every key can be rebound in Esc → Options, and the zoom level can be changed there too.
   Both are remembered in the browser.
+- **Controller:** left stick or d-pad drives, `A` uses a shop, `X` opens the inventory, `Y` / `LB` / `RB` boosts,
+  `Start` opens the menu. In menus the d-pad moves, `A` selects and `B` goes back.
+
+## Co-op
+
+- **Two on one computer** (Esc → Co-op → Add player 2): player 2 presses `A` on their controller or `Enter` on the
+  keyboard. Both share the screen while close together; when they drive apart it splits into two halves.
+- **Online** (Esc → Co-op, signed in with Google): the host gets a 6-letter code, the friend joins with it. The two
+  computers connect directly (WebRTC); a Firestore room (`rooms/{code}`) is only used to set up the connection and is
+  deleted right after. The host runs and saves the game; the guest's own save is left untouched.
+- Money and upgrades are shared; every player has their own tank, fuel, hull, cargo and paint job.
 
 ## How it works
 
@@ -29,10 +40,11 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - **Wear:** underground your tank slowly breaks down. Every layer (40 m) it wears 1.3× faster; armor slows it down.
   At 0% hull the tank is destroyed: your cargo is lost and you respawn at the garage.
 - **Inventory (`I`):** 3 rows of 10 slots; items of the same kind stack. The Cargo Hold decides how many items you
-  can carry in total (25 → 120). Drag a stack to another slot to sort, drag it out of the grid to drop all of it,
-  or right-click → Drop… to drop a number of them.
-- **Upgrades** (6 levels each): Drill, Armor, Fuel Tank and Cargo Hold, going Copper → Iron → Gold → Emerald →
-  Amethyst → Cobalt. Every part changes shape and colour with each level.
+  can carry in total. Drag a stack to another slot to sort, drag it out of the grid to drop all of it,
+  or right-click → Drop… to drop a number of them. On a phone a tap opens that menu.
+- **Upgrades**: Drill, Armor, Fuel Tank and Cargo Hold, going Copper → Iron → Gold → Emerald → Amethyst → Cobalt
+  → Obsidian (3 upgrades per tier) → Prismarine (5 upgrades). Obsidian is 10% better than Cobalt at everything,
+  Prismarine another 25%, and once any part reaches Prismarine the tank drives 1.2× as fast.
 - **Out of fuel:** a tow truck brings you back to the garage; you lose your cargo and pay a fee.
 
 There is no gravity: the tank stays wherever you stop it.

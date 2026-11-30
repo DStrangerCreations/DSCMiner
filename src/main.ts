@@ -1,10 +1,13 @@
-// Entry point: wires input, the fixed-step game loop, rendering, UI, saving and cloud saves together.
+// Entry point: wires input (keyboard, controllers, touch), the fixed-step game loop, rendering, UI,
+// saving, cloud saves and co-op (two players on one computer, or two computers online) together.
 import "./style.css";
 import { AUTOSAVE } from "./config";
 import { cloud } from "./cloud";
-import { Game, type Dir, type SaveData } from "./game";
+import { Game, Tank, type Dir, type Input, type SaveData } from "./game";
 import { recordHighscores } from "./highscores";
+import { Controls, PAD, type Device } from "./input";
 import { actionFor, keys } from "./keys";
+import { Net } from "./net";
 import { Renderer } from "./render";
 import { loadSave, writeSave } from "./save";
 import { applyUiScale } from "./settings";
@@ -15,25 +18,77 @@ applyUiScale();
 const saved = loadSave();
 const game = new Game(saved);
 const renderer = new Renderer(document.getElementById("game") as HTMLCanvasElement);
+const controls = new Controls();
+/** Waiting for player 2 to press a button on the device they want to play with. */
+let joinWait = false;
 
 /**
  * Always saves on this device (free). Only Save game and the 15-minute cloud autosave upload,
  * and the cloud skips a save that didn't change, so a player costs as few writes as possible.
+ * A guest in someone else's online game saves nothing: that game is the host's, and the guest's
+ * own save must stay as it was.
  */
 function save(why: SaveReason = "local") {
+  if (game.me !== 0) return;
   writeSave(game);
   recordHighscores(game);
   if (why === "manual" || why === "cloud") cloud.push(game.toSave(), why === "manual");
 }
 
+const deviceName = (d: Device) => (d === "kb" ? "Keyboard" : `Controller ${d + 1}`);
+
+const net: Net = new Net(game, {
+  changed: () => ui.refreshCoop(),
+  toast: (msg, tone) => ui.toast(msg, tone),
+  enterGuest: () => {
+    // keep our own game safe on this device before switching to the host's
+    save("local");
+    joinWait = false;
+    controls.p2 = null;
+    ui.close();
+  },
+  leaveGuest: () => {
+    // back to our own game, exactly as it was saved
+    game.me = 0;
+    game.players = [new Tank()];
+    const own = loadSave();
+    if (own) game.restore(own);
+    else game.reset();
+    ui.close();
+  },
+  layer: (l) => ui.announce(l),
+  achievement: (a, tier) => ui.achievement(a, tier),
+  stranded: (why) => ui.open("rescue", why, game.me),
+});
+
+/** Player 2 pressed a button on the device they want to play with. */
+function joinLocal(d: Device) {
+  joinWait = false;
+  // player 1 must keep something to play with
+  if (d === "kb" && controls.connected().length === 0) {
+    ui.toast("Player 1 needs a controller to give player 2 the keyboard.", "warn");
+    ui.refreshCoop();
+    return;
+  }
+  if (game.addPlayer(false) < 0) return;
+  controls.p2 = d;
+  ui.close();
+  ui.toast(`Player 2 joined with the ${deviceName(d).toLowerCase()}!`, "good");
+}
+
 const root = document.getElementById("ui")!;
-const ui = new UI(game, root, {
+const ui: UI = new UI(game, root, {
   save,
   newGame: (mode) => {
+    net.leave(true);
     game.reset(mode);
     save("manual");
   },
-  toTitle: () => ui.showTitle(true),
+  toTitle: () => {
+    // the main menu ends an online game
+    net.leave(true);
+    ui.showTitle(true);
+  },
   signIn: () => cloud.signIn().catch((e: { code?: string }) => {
     // tell the player what went wrong instead of a generic error
     const code = e?.code ?? "";
@@ -46,23 +101,59 @@ const ui = new UI(game, root, {
       : "Signing in didn't work. Try again?";
     ui.toast(msg, "warn");
   }),
-  signOut: () => cloud.signOut().then(() => ui.toast("Signed out. Your game is still saved on this device.")),
+  signOut: () => {
+    net.leave(true);
+    void cloud.signOut().then(() => ui.toast("Signed out. Your game is still saved on this device."));
+  },
   loadCloud: (s: SaveData) => {
+    net.leave(true);
     game.restore(s);
     writeSave(game);
     ui.toast("Cloud save loaded", "good");
   },
   keepLocal: () => cloud.push(game.toSave(), true),
+  coop: {
+    state: () => ({
+      local: controls.p2 === null ? null : deviceName(controls.p2),
+      waiting: joinWait,
+      online: net.role ? { role: net.role, code: net.code, status: net.status, friend: net.friend } : null,
+      signedIn: !!cloud.user,
+    }),
+    joinLocal: () => { joinWait = true; },
+    cancelJoin: () => { joinWait = false; },
+    removeLocal: () => {
+      game.removePlayer(1);
+      controls.p2 = null;
+      ui.toast("Player 2 left. Their tank waits in the save for next time.");
+    },
+    host: () => void net.host(),
+    join: (code) => void net.join(code),
+    leave: () => net.leave(),
+  },
 });
-game.onToast = (msg, tone) => ui.toast(msg, tone);
-game.onStranded = (why) => ui.open("rescue", why);
-game.onLayer = (layer) => ui.announce(layer);
-game.onAchievement = (a, tier) => ui.achievement(a, tier);
+game.onToast = (msg, tone, player) => {
+  if (player !== undefined && game.players[player]?.remote) net.toGuest("toast", { m: msg, tone });
+  else ui.toast(msg, tone, game.players.length > 1 && !net.active ? player : undefined);
+};
+game.onStranded = (why, player) => {
+  if (game.players[player]?.remote) net.toGuest("stranded", { why });
+  else ui.open("rescue", why, player);
+};
+game.onLayer = (layer) => {
+  ui.announce(layer);
+  net.toGuest("layer", { l: layer });
+};
+game.onAchievement = (a, tier) => {
+  ui.achievement(a, tier);
+  net.toGuest("ach", { id: a.id, tier });
+};
+controls.onPadMode = (on) => ui.setPadMode(on);
 
 // signing in: compare the cloud save with this device's save and keep the newest (or ask)
 cloud.onChange(async (user) => {
   ui.setUser(user);
-  if (!user) return;
+  ui.refreshCoop();
+  if (!user || game.me !== 0) return;
   try {
     const remote = await cloud.pull();
     const local = game.toSave();
@@ -75,6 +166,8 @@ cloud.onChange(async (user) => {
 });
 void cloud.start();
 
+// ---------------------------------------------------------------- keyboard
+
 /** The driving direction a key is bound to (see keys.ts; players can rebind them in Options). */
 const dirFor = (key: string): Dir | null => {
   const a = actionFor(key);
@@ -84,19 +177,32 @@ const dirFor = (key: string): Dir | null => {
 let held: Dir[] = [];
 const press = (d: Dir) => { if (!held.includes(d)) held.push(d); };
 const release = (d: Dir) => { held = held.filter((x) => x !== d); };
-const boost = () => { if (game.tryBoost()) ui.toast("Turbo boost!", "good"); };
+
+/** The tank a local player drives: player 1 drives "our" tank, player 2 the second one. */
+const tankOf = (player: number) => (player === 0 ? game.me : 1);
+const boost = (player: number) => {
+  if (game.as(tankOf(player), () => game.tryBoost())) ui.toast("Turbo boost!", "good", game.players.length > 1 && !net.active ? player : undefined);
+};
 
 addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   // let the browser keep its own shortcuts (reload, dev tools, …)
   if (e.ctrlKey || e.metaKey) return;
-  if (ui.handleKey(k, e.repeat)) {
+  if (joinWait && k === "enter") {
+    e.preventDefault();
+    joinLocal("kb");
+    return;
+  }
+  // typing a room code: the letters go into the box, not to the game
+  if (e.target instanceof HTMLInputElement && e.target.matches("[data-code]") && k !== "escape") return;
+  const player = controls.owner("kb");
+  if (ui.handleKey(k, e.repeat, tankOf(player))) {
     held = [];
     e.preventDefault();
     return;
   }
   if (actionFor(k) === "boost") {
-    if (!e.repeat) boost();
+    if (!e.repeat) boost(player);
     e.preventDefault();
     return;
   }
@@ -113,11 +219,42 @@ addEventListener("keyup", (e) => {
 addEventListener("blur", () => (held = []));
 
 setupTouch(root, {
-  press, release, boost,
+  press, release, boost: () => boost(0),
   inventory: () => ui.handleKey(keys.inventory, false),
   use: () => ui.handleKey(keys.interact, false),
   menu: () => ui.handleKey("escape", false),
 });
+
+// ---------------------------------------------------------------- controllers
+
+const padHandlers = {
+  button: (pad: number, b: number) => {
+    if (joinWait && b === PAD.A) {
+      joinLocal(pad);
+      return;
+    }
+    const player = controls.owner(pad), tank = tankOf(player);
+    if (ui.isOpen()) {
+      if (b === PAD.A) ui.padAccept();
+      else if (b === PAD.B || b === PAD.START) ui.padBack(tank);
+      else if ((b === PAD.X || b === PAD.BACK) && ui.openKind === "inventory") ui.close();
+      return;
+    }
+    if (b === PAD.A) ui.handleKey(keys.interact, false, tank);
+    else if (b === PAD.X || b === PAD.BACK) ui.handleKey(keys.inventory, false, tank);
+    else if (b === PAD.START) ui.handleKey("escape", false, tank);
+    else if (b === PAD.Y || b === PAD.LB || b === PAD.RB) boost(player);
+  },
+  nav: (_pad: number, dir: Dir) => { if (ui.isOpen()) ui.padNav(dir); },
+};
+
+/** What a local player is steering: their keys (if the keyboard is theirs) or their controller. */
+function steer(player: number): Dir | null {
+  if (controls.owner("kb") === player && held.length) return held.at(-1)!;
+  return controls.padDir(player);
+}
+
+// ---------------------------------------------------------------- the loop
 
 // physics runs in fixed 1/120 s steps, so it behaves the same at 60 Hz and 144 Hz
 const STEP = 1 / 120;
@@ -127,15 +264,27 @@ let sinceLocal = 0;
 let sinceCloud = 0;
 
 function frame(now: number) {
+  controls.poll(now, padHandlers);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (!ui.isOpen()) {
-    const input = { dir: held.at(-1) ?? null };
+  const menu = ui.isOpen();
+  if (net.role === "guest" && game.me === 1) {
+    // a guest only sends what they press; the host moves the tanks and sends them back
+    net.sendInput(menu ? null : steer(0));
+    game.update(dt, [], true);
+  } else if (!menu || net.active) {
+    // an online game keeps running while the host is in a shop (the guest is still playing)
+    const inputs: (Input | null)[] = game.players.map((t, i) => {
+      if (t.remote) return { dir: net.guestDir };
+      if (menu) return null;
+      return { dir: steer(i === 0 ? 0 : 1) };
+    });
     acc += dt;
     while (acc >= STEP) {
-      game.update(STEP, [input]);
+      game.update(STEP, inputs);
       acc -= STEP;
     }
+    net.tick(dt);
     sinceLocal += dt;
     sinceCloud += dt;
     if (sinceCloud > AUTOSAVE.cloud) {
@@ -146,7 +295,9 @@ function frame(now: number) {
       save("local");
     }
   } else acc = 0;
-  if (!ui.coveredByTitle) renderer.draw(game, dt);
+  // two players on this computer share the screen (split when apart); online each sees their own tank
+  const follow = game.players.length > 1 && !game.players.some((p) => p.remote) && game.me === 0 ? [0, 1] : [game.me];
+  if (!ui.coveredByTitle) renderer.draw(game, dt, follow);
   ui.update();
   requestAnimationFrame(frame);
 }
@@ -154,15 +305,18 @@ requestAnimationFrame(frame);
 
 // leaving the page: keep progress on this device, and send any waiting cloud save
 addEventListener("visibilitychange", () => {
-  if (document.hidden) {
+  if (document.hidden && game.me === 0) {
     // closing or switching away: one last cloud save, so up to 15 minutes of play isn't lost
     save("local");
     void cloud.saveNow(game.toSave());
   }
 });
-addEventListener("pagehide", () => save("local"));
+addEventListener("pagehide", () => {
+  save("local");
+  net.leave(true);
+});
 ui.showTitle(saved !== null);
 
 // installable app: cache the game for offline play (production builds only)
 if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js");
-if (import.meta.env.DEV) (window as unknown as { miner: Game }).miner = game;
+if (import.meta.env.DEV) Object.assign(window as object, { miner: game, minerNet: net, minerControls: controls });

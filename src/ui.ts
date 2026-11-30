@@ -17,9 +17,11 @@ import { drawTank } from "./tank";
 import { itemIcon } from "./textures";
 import { DEPTH, LAYERS } from "./world";
 import { esc, money, safeImageUrl } from "./util";
+import { byFocusKey, ensureFocus, focusKey, navigate } from "./nav";
+import type { Dir } from "./game";
 
 export type PanelKind =
-  | "garage" | "market" | "fuel" | "paint" | "inventory" | "rescue" | "menu" | "options" | "achievements" | "newgame" | "cloud";
+  | "garage" | "market" | "fuel" | "paint" | "inventory" | "rescue" | "menu" | "options" | "achievements" | "newgame" | "cloud" | "coop";
 /** Why the game is saved: "manual" (Save game) and "cloud" (the 15-minute autosave) also upload; the rest stays on this device. */
 export type SaveReason = "manual" | "cloud" | "shop" | "local";
 
@@ -30,6 +32,21 @@ const TOOL_INFO: Record<ToolId, string> = {
   jerrycan: "Right-click → Use for +25% fuel. Also saves you when you run dry.",
 };
 
+/** What the co-op screen shows. */
+export interface CoopState {
+  /** Player 2 on this computer: which device they use, or null. */
+  local: string | null;
+  /** Waiting for player 2 to press a button. */
+  waiting: boolean;
+  /** Online: hosting with a code, joined someone, or nothing. */
+  online: { role: "host" | "guest"; code: string; status: string; friend: string | null } | null;
+  /** Online needs a Google account (the room code is stored in the cloud for a moment). */
+  signedIn: boolean;
+}
+
+/** Controller button labels as they are shown on screen. */
+export const PAD_KEY = { a: `<kbd class="pb pa">A</kbd>`, b: `<kbd class="pb pbb">B</kbd>`, x: `<kbd class="pb px">X</kbd>`, y: `<kbd class="pb py">Y</kbd>`, start: `<kbd class="pb">☰</kbd>` };
+
 export interface UIHooks {
   save: (why: SaveReason) => void;
   newGame: (mode: Mode) => void;
@@ -38,10 +55,20 @@ export interface UIHooks {
   signOut: () => void;
   loadCloud: (s: SaveData) => void;
   keepLocal: () => void;
+  coop: {
+    state: () => CoopState;
+    joinLocal: () => void;
+    cancelJoin: () => void;
+    removeLocal: () => void;
+    host: () => void;
+    join: (code: string) => void;
+    leave: () => void;
+  };
 }
 
 export class UI {
   private hud: HTMLElement;
+  private hud2: HTMLElement;
   private hint: HTMLElement;
   private prompt: HTMLElement;
   private toasts: HTMLElement;
@@ -64,6 +91,12 @@ export class UI {
   /** Right-click menu on an inventory stack. */
   private ctx: { i: number; x: number; y: number; ask: boolean } | null = null;
   private user: CloudUser | null = null;
+  /** The player (tank number) the open panel is for: shops, inventory and rescue act on their tank. */
+  private player = 0;
+  /** A controller was used last: show controller buttons and a focus ring. */
+  private padMode = false;
+  /** The room code typed on the co-op screen. */
+  private joinCode = "";
   /** A cloud save waiting for the player to choose between it and this device's save. */
   private cloudSave: SaveData | null = null;
 
@@ -79,6 +112,13 @@ export class UI {
         <div class="line"><span class="lbl">Cargo</span><b data-h="cargo"></b><span class="layer" data-h="value"></span></div>
         <div class="boost" data-h="boost" hidden></div>
       </div>
+      <div class="hud hud2" hidden>
+        <div class="p2head"><span class="p2tag">P2</span><b data-h="p2name"></b></div>
+        <div class="line"><span class="lbl">Depth</span><b data-h="p2depth"></b><span class="layer" data-h="p2layer"></span></div>
+        <div class="meter fuel"><span class="lbl">Fuel</span><div class="track"><i data-h="p2fuelbar"></i></div><em data-h="p2fuel"></em></div>
+        <div class="meter hull"><span class="lbl">Hull</span><div class="track"><i data-h="p2hullbar"></i></div><em data-h="p2hull"></em></div>
+        <div class="line"><span class="lbl">Cargo</span><b data-h="p2cargo"></b></div>
+      </div>
       <div class="depthmeter" aria-hidden="true"></div>
       <div class="announce" aria-live="polite"></div>
       <div class="keys"></div>
@@ -87,6 +127,7 @@ export class UI {
       <div class="title" hidden></div>
       <div class="overlay" hidden><div class="panel" role="dialog" aria-modal="true"></div></div>`;
     this.hud = $(root, ".hud");
+    this.hud2 = $(root, ".hud2");
     this.meter = $(root, ".depthmeter");
     this.announcer = $(root, ".announce");
     this.hint = $(root, ".keys");
@@ -109,6 +150,8 @@ export class UI {
   }
 
   isOpen() { return this.kind !== null || this.titleOpen; }
+  /** The panel that is open, if any. */
+  get openKind() { return this.kind; }
   /** The title screen covers everything, so the game behind it doesn't need drawing. */
   get coveredByTitle() { return this.titleOpen; }
   private closable() { return this.kind !== "rescue" && this.kind !== "cloud"; }
@@ -146,6 +189,7 @@ export class UI {
         <div class="t-account">${this.accountHtml(true)}</div>
       </div>`;
     drawBanner(this.title.querySelector<HTMLCanvasElement>(".t-banner")!, w);
+    if (this.padMode && !this.kind) ensureFocus(this.title);
   }
 
   private onTitleClick(e: MouseEvent) {
@@ -181,7 +225,7 @@ export class UI {
   // ---------------------------------------------------------------- keys
 
   /** Global keys. Returns true when the key was used by the UI. */
-  handleKey(k: string, repeat: boolean): boolean {
+  handleKey(k: string, repeat: boolean, player = this.game.me): boolean {
     if (this.capture) {
       if (k !== "escape") bind(this.capture, k);
       this.capture = null;
@@ -202,19 +246,21 @@ export class UI {
     const a = actionFor(k);
     if (a === "inventory") {
       if (this.kind === "inventory") this.close();
-      else if (!this.kind) this.open("inventory");
+      else if (!this.kind) this.open("inventory", undefined, player);
       return true;
     }
     if (a === "interact" && !this.kind) {
-      const b = this.game.building();
-      if (b) this.open(b.key);
+      const b = this.game.as(player, () => this.game.building());
+      if (b) this.open(b.key, undefined, player);
       return true;
     }
     return this.kind !== null;
   }
 
-  open(kind: PanelKind, why?: "fuel" | "hull") {
+  /** Opens a panel; `player` is whose tank it is about (shops, inventory, rescue). */
+  open(kind: PanelKind, why?: "fuel" | "hull", player = this.game.me) {
     if (why) this.rescueWhy = why;
+    this.player = Math.min(player, this.game.players.length - 1);
     this.kind = kind;
     this.capture = null;
     this.ctx = null;
@@ -230,10 +276,11 @@ export class UI {
     this.panel.innerHTML = "";
   }
 
-  toast(msg: string, tone?: Tone | "ach") {
+  toast(msg: string, tone?: Tone | "ach", player?: number) {
     const el = document.createElement("div");
     el.className = `toast ${tone ?? ""}`;
-    el.textContent = msg;
+    const tag = player !== undefined && this.game.players.length > 1 ? `P${player + 1}: ` : "";
+    el.textContent = tag + msg;
     this.toasts.append(el);
     setTimeout(() => el.classList.add("out"), tone === "ach" ? 3600 : 2400);
     setTimeout(() => el.remove(), tone === "ach" ? 4100 : 2900);
@@ -274,6 +321,12 @@ export class UI {
   }
 
   private refreshHint() {
+    if (this.padMode) {
+      const boost = this.game.boostOwned ? ` · ${PAD_KEY.y} boost` : "";
+      this.hint.innerHTML = `Stick drive &amp; drill · ${PAD_KEY.a} use · ${PAD_KEY.x} inventory${boost} · ${PAD_KEY.start} menu`;
+      this.last.delete("prompt");
+      return;
+    }
     const k = (a: Action) => `<kbd>${esc(keyLabel(keys[a]))}</kbd>`;
     const boost = this.game.boostOwned ? ` · ${k("boost")} boost` : "";
     this.hint.innerHTML = `${k("up")}${k("left")}${k("down")}${k("right")} drive &amp; drill · ${k("inventory")} inventory · ${k("interact")} use${boost} · <kbd>Esc</kbd> menu`;
@@ -293,6 +346,36 @@ export class UI {
 
   /** Called every frame: only touches the DOM when a value changed. */
   update() {
+    const g = this.game;
+    g.as(g.me, () => this.updateHud());
+    const other = g.players.length > 1 ? (g.me === 0 ? 1 : 0) : -1;
+    this.hud2.hidden = other < 0;
+    if (other >= 0) g.as(other, () => this.updateHud2(other));
+  }
+
+  /** The small HUD of the other player: depth, fuel, hull and cargo. */
+  private updateHud2(i: number) {
+    const g = this.game;
+    const set = (key: string, value: string, prop: "text" | "width" = "text") => {
+      if (this.last.get(key) === value) return;
+      this.last.set(key, value);
+      const el = $(this.hud2, `[data-h="${key}"]`);
+      if (prop === "text") el.textContent = value;
+      else el.style.width = value;
+    };
+    const state = this.hooks.coop.state();
+    set("p2name", g.players[i].remote ? state.online?.friend ?? "Friend" : "Player 2");
+    $(this.hud2, ".p2tag").textContent = `P${i + 1}`;
+    set("p2depth", `${g.depth * METERS_PER_TILE} m`);
+    set("p2layer", g.underground ? LAYERS[g.layer].name : "Surface");
+    set("p2fuel", `${g.fuel.toFixed(1)} / ${g.tank} L`);
+    set("p2fuelbar", `${(g.fuel / g.tank) * 100}%`, "width");
+    set("p2hull", `${Math.max(0, Math.ceil(g.hull))}%`);
+    set("p2hullbar", `${Math.max(0, g.hull / HULL.max) * 100}%`, "width");
+    set("p2cargo", `${g.carried} / ${g.cargoCap}`);
+  }
+
+  private updateHud() {
     const g = this.game;
     const set = (key: string, value: string, prop: "text" | "width" = "text") => {
       if (this.last.get(key) === value) return;
@@ -336,21 +419,36 @@ export class UI {
       }
     }
 
-    const b = !this.isOpen() ? g.building() : null;
-    const text = b ? `<kbd>${esc(keyLabel(keys.interact))}</kbd> ${b.name}` : "";
+    const locals = g.players.map((_, i) => i).filter((i) => i === g.me || !g.players[i].remote);
+    const key = (i: number) => {
+      // player 2 on the keyboard sees the keyboard key, everyone else the button of their device
+      const kb = this.hooks.coop.state().local === "Keyboard" ? i === 1 : i === 0 && !this.padMode;
+      return kb ? `<kbd>${esc(keyLabel(keys.interact))}</kbd>` : PAD_KEY.a;
+    };
+    const text = this.isOpen() ? "" : locals.map((i) => {
+      const b = g.as(i, () => g.building());
+      return b ? `<span>${locals.length > 1 ? `<b class="ptag p${i + 1}">P${i + 1}</b> ` : ""}${key(i)} ${b.name}</span>` : "";
+    }).filter(Boolean).join("");
     if (this.last.get("prompt") !== text) {
       this.last.set("prompt", text);
       this.prompt.innerHTML = text;
-      this.prompt.hidden = !b;
+      this.prompt.hidden = !text;
     }
   }
 
   // ---------------------------------------------------------------- panels
 
   private render() {
+    this.game.as(this.player, () => this.renderPanel());
+  }
+
+  private renderPanel() {
     const g = this.game;
+    const who = g.players.length > 1 && ["garage", "market", "fuel", "paint", "inventory", "rescue"].includes(this.kind ?? "")
+      ? `<span class="ptag p${this.player + 1}">P${this.player + 1}</span>` : "";
     const head = (title: string, cash = true) =>
-      `<header><h2>${title}</h2>${cash ? `<span class="cash">${g.creative ? "€∞" : money(g.money)}</span>` : ""}<button class="x" data-act="close" aria-label="Close">✕</button></header>`;
+      `<header><h2>${who}${title}</h2>${cash ? `<span class="cash">${g.creative ? "€∞" : money(g.money)}</span>` : ""}<button class="x" data-act="close" aria-label="Close">✕</button></header>`;
+    const focused = this.panel.contains(document.activeElement) ? focusKey(document.activeElement) : null;
     let html = "";
     switch (this.kind) {
       case "garage": html = head("Garage") + this.garage(); break;
@@ -364,12 +462,69 @@ export class UI {
       case "achievements": html = head("Achievements", false) + this.achievements(); break;
       case "newgame": html = head("New game", false) + this.newGame(); break;
       case "cloud": html = `<header><h2>Cloud save found</h2></header>` + this.cloudChoice(); break;
+      case "coop": html = head("Co-op", false) + this.coop(); break;
     }
     this.panel.className = `panel is-${this.kind}`;
     this.panel.innerHTML = html;
     const preview = this.panel.querySelector<HTMLCanvasElement>("canvas.preview");
     if (preview) this.drawPreview(preview);
-    if (!this.capture) this.panel.querySelector<HTMLButtonElement>("button.primary:not(:disabled)")?.focus();
+    if (this.capture) return;
+    // a controller keeps its place in the panel; otherwise the main button gets the focus
+    const ctx = this.panel.querySelector<HTMLElement>(".ctx");
+    if (ctx) ensureFocus(ctx);
+    else (byFocusKey(this.panel, focused) ?? this.panel.querySelector<HTMLButtonElement>("button.primary:not(:disabled)"))?.focus();
+    if (this.padMode && !ctx) ensureFocus(this.panel);
+  }
+
+  // ---------------------------------------------------------------- controller in menus
+
+  /** Where the controller moves around: the drop menu, the open panel, or the title screen. */
+  private navRoot(): HTMLElement | null {
+    if (this.ctx) return this.panel.querySelector<HTMLElement>(".ctx");
+    if (this.kind) return this.panel;
+    if (this.titleOpen) return this.title;
+    return null;
+  }
+
+  /** Called when switching between controller and keyboard/mouse. */
+  setPadMode(on: boolean) {
+    this.padMode = on;
+    this.refreshHint();
+    const root = this.navRoot();
+    if (on && root) ensureFocus(root);
+  }
+
+  /** D-pad or stick in a menu: move the focus, or change a slider. Returns false when no menu is open. */
+  padNav(dir: Dir): boolean {
+    const root = this.navRoot();
+    if (!root) return false;
+    const a = document.activeElement;
+    if (a instanceof HTMLInputElement && a.type === "range" && root.contains(a) && (dir === "left" || dir === "right")) {
+      if (dir === "left") a.stepDown();
+      else a.stepUp();
+      a.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    }
+    navigate(root, dir);
+    return true;
+  }
+
+  /** A in a menu: press the focused button, or open the menu of the focused inventory stack. */
+  padAccept() {
+    const root = this.navRoot();
+    if (!root) return;
+    const a = document.activeElement as HTMLElement | null;
+    if (!a || !root.contains(a) || a === root) {
+      ensureFocus(root);
+      return;
+    }
+    if (a.matches(".slot.full")) this.openCtxAt(a);
+    else if (a instanceof HTMLButtonElement) a.click();
+  }
+
+  /** B in a menu: back, like Esc. */
+  padBack(player: number) {
+    this.handleKey("escape", false, player);
   }
 
   private garage(): string {
@@ -503,7 +658,7 @@ export class UI {
     const slots = g.slots.map((st, i) => {
       if (!st) return `<div class="slot" data-i="${i}"></div>`;
       const def = ITEMS[st.id];
-      return `<div class="slot full ${def.kind}" data-i="${i}" title="${def.name}${def.kind === "tool" ? " · right-click → Use" : ` · ${money(def.value)} each`}">
+      return `<div class="slot full ${def.kind}" data-i="${i}" data-nav tabindex="-1" title="${def.name}${def.kind === "tool" ? " · right-click → Use" : ` · ${money(def.value)} each`}">
         <i class="ico" style="background-image:url(${itemIcon(st.id)})"></i><span>${def.name}</span>${st.n > 1 ? `<b class="n">${st.n}</b>` : ""}</div>`;
     }).join("");
     return `<p class="lead"><b>${g.carried} / ${g.cargoCap}</b> items carried · worth <b class="worth">${money(g.cargoValue())}</b></p>
@@ -530,7 +685,8 @@ export class UI {
       <div class="stack">
         <button data-act="title">Main menu</button>
         <button class="primary" data-act="close">Resume</button>
-        <button data-act="save">Save game</button>
+        <button data-act="save" ${this.game.me ? "disabled" : ""}>${this.game.me ? "The host saves this game" : "Save game"}</button>
+        <button data-act="coop">Co-op</button>
         <button data-act="achievements">Achievements</button>
         <button data-act="options">Options</button>
       </div>`;
@@ -561,6 +717,16 @@ export class UI {
         <tr><td>Drill</td><td class="dim">Drive into rock</td></tr>
       </tbody></table>
       <p class="hint">Click a key to change it, then press the new key. Esc cancels. Arrow keys also drive, unless you bind them to something else.</p>
+      <h3 class="sub">Controller</h3>
+      <table class="binds pad-binds"><tbody>
+        <tr><td>Drive &amp; drill</td><td class="dim">Left stick or d-pad</td></tr>
+        <tr><td>Use</td><td>${PAD_KEY.a}</td></tr>
+        <tr><td>Open inventory</td><td>${PAD_KEY.x} <span class="dim">or View</span></td></tr>
+        <tr><td>Turbo boost</td><td>${PAD_KEY.y} <span class="dim">or LB / RB</span></td></tr>
+        <tr><td>Menu</td><td>${PAD_KEY.start}</td></tr>
+        <tr><td>In menus</td><td class="dim">D-pad moves · ${PAD_KEY.a} selects · ${PAD_KEY.b} back</td></tr>
+      </tbody></table>
+      <p class="hint">Any controller works (Xbox, PlayStation, Switch Pro, …). Two players on one computer: see Co-op in the menu.</p>
       <div class="foot"><button class="ghost" data-act="resetkeys">Reset to defaults</button><button class="primary" data-act="back">Back</button></div>`;
   }
 
@@ -584,6 +750,48 @@ export class UI {
       <p class="hint">${g.creative ? "This is a creative run: it doesn't earn achievements or high scores." : "Achievements count for this run; high scores are your best sandbox runs."}</p>
       ${group("general", "General")}${group("explorer", "Explorer")}${group("collector", "Collector")}
       <div class="foot"><button class="primary" data-act="menu">Back</button></div>`;
+  }
+
+  private coop(): string {
+    const st = this.hooks.coop.state();
+    const g = this.game;
+    let local: string;
+    if (st.online) local = `<p class="hint">You're playing online. Leave the online game to play with two on this computer.</p>`;
+    else if (st.local) {
+      local = `<p class="lead">Player 2 plays with <b>${esc(st.local)}</b>. The screen splits in two when you drive far apart.</p>
+        <div class="row"><button class="danger" data-act="coop-remove">Remove player 2</button></div>`;
+    } else if (st.waiting) {
+      local = `<p class="lead wait">Player 2: press ${PAD_KEY.a} on your controller, or <kbd>Enter</kbd> on the keyboard.</p>
+        <p class="hint">Player 1 keeps all the other controls.</p>
+        <div class="row"><button data-act="coop-cancel">Cancel</button></div>`;
+    } else {
+      local = `<p class="hint">Play together on this computer: one with a controller, the other with the keyboard or a second controller. Money and upgrades are shared, everyone has their own tank.</p>
+        <div class="row"><button class="primary" data-act="coop-local">Add player 2</button></div>`;
+    }
+    let online: string;
+    const o = st.online;
+    if (o) {
+      online = o.role === "host"
+        ? `<p class="lead">Your code: <b class="code">${esc(o.code)}</b></p><p class="hint">${esc(o.status)}</p>`
+        : `<p class="lead">${esc(o.status)}</p>`;
+      online += `<div class="row"><button class="danger" data-act="coop-leave">${o.role === "host" ? "Stop hosting" : "Leave game"}</button></div>`;
+    } else if (!st.signedIn) {
+      online = `<p class="hint">Sign in with Google to play online with a friend.</p><div class="row">${this.accountHtml()}</div>`;
+    } else if (st.local || g.players.length > 1) {
+      online = `<p class="hint">Remove player 2 first to play online.</p>`;
+    } else {
+      online = `<p class="hint">Host your game and give your friend the code, or join a friend's game with theirs. The game and its save stay with the host.</p>
+        <div class="row"><button class="primary" data-act="coop-host">Host online</button></div>
+        <div class="row join"><input data-code maxlength="6" placeholder="CODE" autocomplete="off" spellcheck="false" value="${esc(this.joinCode)}" aria-label="Room code">
+          <button data-act="coop-join">Join</button></div>`;
+    }
+    return `<h3 class="sub">On this computer</h3>${local}<h3 class="sub">Online</h3>${online}
+      <div class="foot"><button data-act="menu">Back</button></div>`;
+  }
+
+  /** The co-op screen changed (someone joined, connected, left): draw it again if it is open. */
+  refreshCoop() {
+    if (this.kind === "coop") this.render();
   }
 
   private cloudChoice(): string {
@@ -655,11 +863,11 @@ export class UI {
       ghost.remove();
       if (outside(ev)) {
         if (touch) return; // let go outside the grid: nothing happens
-        const d = this.game.drop(from);
+        const d = this.game.as(this.player, () => this.game.drop(from));
         if (d) this.toast(`Dropped ${d.n}× ${ITEMS[d.id].name}`);
       } else {
         const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>(".slot");
-        if (target?.dataset.i) this.game.moveSlot(from, Number(target.dataset.i));
+        if (target?.dataset.i) this.game.as(this.player, () => this.game.moveSlot(from, Number(target.dataset.i)));
       }
       this.save("local");
       this.render();
@@ -715,11 +923,20 @@ export class UI {
       setUiScale(Number(t.value) / 100);
       $(this.panel, "[data-ui-label]").textContent = `${Math.round(settings.ui * 100)}%`;
     } else if (t.matches("[data-amount]")) $(this.panel, "[data-amount-label]").textContent = t.value;
+    else if (t.matches("[data-code]")) {
+      // room codes: 6 letters and digits, without look-alikes such as 0/O and 1/I
+      t.value = t.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, "").slice(0, 6);
+      this.joinCode = t.value;
+    }
   }
 
   // ---------------------------------------------------------------- buttons
 
   private onClick(e: MouseEvent) {
+    this.game.as(this.player, () => this.click(e));
+  }
+
+  private click(e: MouseEvent) {
     const btn = (e.target as HTMLElement).closest("button");
     if (!btn) {
       // a click next to the menu closes it (a tap on a slot opens a menu itself, see startDrag)
@@ -739,6 +956,17 @@ export class UI {
       case "menu": this.open("menu"); return;
       case "options": this.optionsFrom = "menu"; this.open("options"); return;
       case "achievements": this.open("achievements"); return;
+      case "coop": this.open("coop"); return;
+      case "coop-local": this.hooks.coop.joinLocal(); this.render(); return;
+      case "coop-cancel": this.hooks.coop.cancelJoin(); this.render(); return;
+      case "coop-remove": this.hooks.coop.removeLocal(); this.render(); return;
+      case "coop-host": this.hooks.coop.host(); this.render(); return;
+      case "coop-join":
+        if (this.joinCode.length !== 6) { this.toast("Type the 6-letter code of your friend's game", "warn"); return; }
+        this.hooks.coop.join(this.joinCode);
+        this.render();
+        return;
+      case "coop-leave": this.hooks.coop.leave(); this.render(); return;
       case "save": this.save("manual"); this.toast("Game saved", "good"); return;
       case "title": this.save("manual"); this.hooks.toTitle(); return;
       case "mode":

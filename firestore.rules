@@ -12,6 +12,28 @@ service cloud.firestore {
         && request.resource.data.save.size() < 100000
         && request.resource.data.savedAt is int;
     }
+    // Online co-op: a room holds the host's connection offer and, once, a guest's answer.
+    // Only someone who knows the 6-letter code can open it (no listing: the offer contains network
+    // addresses). Rooms are deleted by the host when the players are connected.
+    match /rooms/{code} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null
+        && code.matches('^[A-HJ-NP-Z2-9]{6}$')
+        && request.resource.data.keys().hasOnly(['host', 'hostName', 'offer', 'createdAt'])
+        && request.resource.data.host == request.auth.uid
+        && request.resource.data.hostName is string && request.resource.data.hostName.size() <= 40
+        && request.resource.data.offer is string && request.resource.data.offer.size() < 20000
+        && request.resource.data.createdAt == request.time;
+      // a guest answers once, within 30 minutes; nothing else in the room changes
+      allow update: if request.auth != null
+        && !('answer' in resource.data)
+        && request.time < resource.data.createdAt + duration.value(30, 'm')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['guest', 'guestName', 'answer'])
+        && request.resource.data.guest == request.auth.uid
+        && request.resource.data.guestName is string && request.resource.data.guestName.size() <= 40
+        && request.resource.data.answer is string && request.resource.data.answer.size() < 20000;
+      allow delete: if request.auth != null && resource.data.host == request.auth.uid;
+    }
     // everything else is closed
     match /{document=**} {
       allow read, write: if false;

@@ -144,6 +144,52 @@ class Cloud {
     const { fs, db } = await get();
     await fs.setDoc(fs.doc(db, "saves", this.user.uid), { save: JSON.stringify(save), savedAt: save.savedAt ?? Date.now() });
   }
+
+  // ---------------------------------------------------------------- online co-op rooms
+  // A room (rooms/{code}) lives for a moment only: the host puts its connection offer in it, the guest
+  // its answer, and the host deletes it once the two are connected. The game itself then goes straight
+  // between the two computers; Firestore is only used for these 3 writes and a few reads.
+
+  /** Opens a room and calls `onAnswer` once a guest has answered. Returns a function to stop listening. */
+  async createRoom(code: string, offer: string, onAnswer: (answer: string, name: string) => void): Promise<() => void> {
+    if (!this.user) throw new Error("not signed in");
+    const { fs, db } = await get();
+    const ref = fs.doc(db, "rooms", code);
+    await fs.setDoc(ref, { host: this.user.uid, hostName: firstName(this.user.name), offer, createdAt: fs.serverTimestamp() });
+    let answered = false;
+    return fs.onSnapshot(ref, (snap) => {
+      const d = snap.data();
+      if (answered || !d || typeof d.answer !== "string") return;
+      answered = true;
+      onAnswer(d.answer, typeof d.guestName === "string" ? d.guestName : "Friend");
+    }, () => {});
+  }
+
+  /** The host's offer in a room, or null when there is no (open) room with this code. */
+  async readRoom(code: string): Promise<{ offer: string; name: string } | null> {
+    if (!this.user) throw new Error("not signed in");
+    const { fs, db } = await get();
+    const snap = await fs.getDocFromServer(fs.doc(db, "rooms", code));
+    const d = snap.exists() ? snap.data() : null;
+    if (!d || typeof d.offer !== "string" || "answer" in d) return null;
+    return { offer: d.offer, name: typeof d.hostName === "string" ? d.hostName : "Friend" };
+  }
+
+  /** The guest's answer to the host's offer. */
+  async answerRoom(code: string, answer: string) {
+    if (!this.user) throw new Error("not signed in");
+    const { fs, db } = await get();
+    await fs.updateDoc(fs.doc(db, "rooms", code), { guest: this.user.uid, guestName: firstName(this.user.name), answer });
+  }
+
+  async deleteRoom(code: string) {
+    if (!this.user) return;
+    const { fs, db } = await get();
+    await fs.deleteDoc(fs.doc(db, "rooms", code)).catch(() => {});
+  }
 }
+
+/** Only the first name goes to the other player. */
+const firstName = (name: string) => (name.trim().split(/\s+/)[0] || "Player").slice(0, 40);
 
 export const cloud = new Cloud();

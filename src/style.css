@@ -384,3 +384,30 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .pipgroup.prism { flex: 1.67; }
 .pip.on { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
 .card .bonus { font-size: 12px; color: #3fd6c4; margin: -2px 0 8px; font-weight: 700; }
+
+/* controllers: a clear focus ring while a controller is used, and button badges in the hints */
+body.pad :focus { outline: 3px solid #ffd21f; outline-offset: 2px; }
+body.pad .slot:focus { outline-offset: -2px; }
+kbd.pb { display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; padding: 0 .3em; border-radius: 999px;
+  font-weight: 900; font-size: .85em; color: #fff; background: #3a4155; border: 0; vertical-align: middle; }
+kbd.pa { background: #2f9e44; }
+kbd.pbb { background: #d9480f; }
+kbd.px { background: #1c7ed6; }
+kbd.py { background: #e8a700; color: #1a1300; }
+.pad-binds td:last-child { white-space: nowrap; }
+
+/* co-op: player tags, player 2's HUD, the co-op screen */
+.ptag { display: inline-block; padding: 1px 7px; margin-right: 8px; border-radius: 6px; font-size: .8em; font-weight: 900; vertical-align: middle; }
+.ptag.p1 { background: #0090f8; color: #fff; }
+.ptag.p2 { background: #ffd21f; color: #1a1300; }
+.prompt span + span { margin-left: 18px; }
+.hud.hud2 { top: auto; bottom: 56px; min-width: 200px; }
+.hud.hud2[hidden] { display: none; }
+.hud2 .p2head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.hud2 .p2tag { padding: 1px 7px; border-radius: 6px; font-weight: 900; background: #ffd21f; color: #1a1300; }
+.is-coop .row { display: flex; gap: 10px; margin: 8px 0 14px; flex-wrap: wrap; }
+.is-coop .row.join input { width: 9ch; font: 800 20px ui-monospace, monospace; letter-spacing: .2em; text-transform: uppercase;
+  padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: inherit; }
+.is-coop .code { font: 900 28px ui-monospace, monospace; letter-spacing: .25em; color: #ffd21f; }
+.is-coop .wait { animation: blink 1.2s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .55; } }
