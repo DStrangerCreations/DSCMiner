@@ -100,6 +100,8 @@ export class UI {
   private padMode = false;
   /** The tab the market shows. */
   private marketTab: "buy" | "sell" | "teleports" = "sell";
+  /** The tab the garage shows. */
+  private garageTab: "upgrades" | "skills" = "upgrades";
   /** The room code typed on the co-op screen. */
   private joinCode = "";
   /** A cloud save waiting for the player to choose between it and this device's save. */
@@ -586,12 +588,17 @@ export class UI {
         <button class="primary" data-act="repair" ${cost === 0 || g.money <= 0 ? "disabled" : ""}>
           ${cost === 0 ? "Fully repaired" : g.money >= cost ? `Repair · ${money(cost)}` : `Repair what you can afford · ${money(g.money)}`}</button>
       </div>`;
-    const skill = `<div class="card skill">
-        <div class="card-top"><h3>Turbo Boost</h3><span class="tier" style="--c:#ff8a1e">Skill</span></div>
-        <p>Press <kbd>${esc(keyLabel(keys.boost))}</kbd> to drive twice as fast for ${BOOST.duration} s, once every ${BOOST.cooldown} s. Uses ${BOOST.fuel}× fuel while it burns.</p>
+    const skills = `<div class="card skill">
+        <div class="card-top"><h3>Turbo Boost</h3><span class="tier" style="--c:#ff8a1e">${g.boostOwned ? "Owned" : "Skill"}</span></div>
+        <p>Press <kbd>${esc(keyLabel(keys.boost))}</kbd> (or ${PAD_KEY.y}) to drive twice as fast for ${BOOST.duration} s, once every ${BOOST.cooldown} s. Uses ${BOOST.fuel}× fuel while it burns.</p>
         ${g.boostOwned ? `<button disabled>Owned</button>` : `<button class="buy" data-act="boost" ${g.money < BOOST.price ? "disabled" : ""}>Buy skill<span>${money(BOOST.price)}</span></button>`}
       </div>`;
-    return `<div class="garage"><div class="show"><canvas class="preview"></canvas>${repair}${skill}</div><div class="cards">${cards}</div></div>`;
+    const tab = this.garageTab;
+    const tabs = (["upgrades", "skills"] as const).map((t) =>
+      `<button class="tab${t === tab ? " on" : ""}" data-act="gtab" data-tab="${t}">${t === "upgrades" ? "Upgrades" : "Skills"}</button>`).join("");
+    return `<nav class="tabs" role="tablist">${tabs}</nav>
+      <div class="garage"><div class="show"><canvas class="preview"></canvas>${repair}</div>
+      <div class="cards">${tab === "upgrades" ? cards : skills}</div></div>`;
   }
 
   private drawPreview(c: HTMLCanvasElement) {
@@ -664,11 +671,12 @@ export class UI {
     return `<nav class="tabs" role="tablist">${tabs}</nav><div class="market">${body}</div>`;
   }
 
-  /** LB / RB on a controller: the previous or next tab of the market. */
+  /** LB / RB on a controller: the previous or next tab of the market or the garage. */
   padShoulder(step: number) {
-    if (this.kind !== "market") return;
-    const order = ["buy", "sell", "teleports"] as const;
-    this.marketTab = order[(order.indexOf(this.marketTab) + step + order.length) % order.length];
+    const next = <T,>(order: readonly T[], cur: T) => order[(order.indexOf(cur) + step + order.length) % order.length];
+    if (this.kind === "market") this.marketTab = next(["buy", "sell", "teleports"] as const, this.marketTab);
+    else if (this.kind === "garage") this.garageTab = next(["upgrades", "skills"] as const, this.garageTab);
+    else return;
     this.render();
   }
 
@@ -1066,6 +1074,7 @@ export class UI {
       case "sellall": this.toast(`Sold everything for ${money(g.sell())}`, "good"); this.save("shop"); break;
       case "tool": if (g.buyTool(btn.dataset.id as ToolId)) { this.toast(`Bought a ${ITEMS[btn.dataset.id as ItemId].name}`, "good"); this.save("shop"); } break;
       case "mtab": this.marketTab = btn.dataset.tab as "buy" | "sell" | "teleports"; break;
+      case "gtab": this.garageTab = btn.dataset.tab as "upgrades" | "skills"; break;
       case "towcable": if (g.buyTowCable()) { this.toast("Tow cable bought: pull a stranded teammate up with Use.", "good"); this.save("shop"); } break;
       case "tpb":
         if (g.teleportBeacon(Number(btn.dataset.i))) {
