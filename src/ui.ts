@@ -376,7 +376,8 @@ export class UI {
       const known = g.stats.layers.includes(i);
       return `<div class="dm-mark${known ? " known" : ""}" style="top:${(l.from / DEPTH) * 100}%">
         <span>${l.from * METERS_PER_TILE} m</span></div>`;
-    }).join("")}<div class="dm-you" data-dm-you><i></i><em></em></div></div>`;
+    }).join("")}<div class="dm-mark end${g.stats.deepest >= DEPTH - 1 ? " known" : ""}" style="top:100%">
+        <span>${DEPTH * METERS_PER_TILE} m</span></div><div class="dm-you" data-dm-you><i></i><em></em></div></div>`;
     this.last.delete("dm");
   }
 

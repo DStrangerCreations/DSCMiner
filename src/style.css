@@ -510,3 +510,5 @@ kbd.py { background: #e8a700; color: #1a1300; }
 /* lift beacons: remove button next to the teleport button */
 .buyrow.tp .rm { margin-left: 6px; font-size: 12px; padding: 6px 10px; }
 .sb.sk-water { --c: #3fa9ff; }
+/* the bottom of the mine: the label sits just above the end of the bar */
+.dm-mark.end { transform: translateY(-12px); }
