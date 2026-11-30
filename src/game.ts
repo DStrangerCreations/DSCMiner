@@ -72,6 +72,8 @@ export interface SaveData {
   mole?: number; moleHats?: string[]; moleHat?: string | null;
   /** Clean Sweep's rewards: unlocked, and whether the Shadow skin and the crown are on. */
   swept?: boolean; shadow?: boolean; crown?: boolean;
+  /** Every achievement complete: the mole's pickaxe is unlocked, and whether it carries it. */
+  allDone?: boolean; pickaxe?: boolean;
 }
 /** One tank as it is saved. */
 /** A market contract: deliver `n` of `item` until the end of day `until` for `reward`. */
@@ -225,6 +227,9 @@ export class Game {
   swept = false;
   shadow = false;
   crown = false;
+  /** Every achievement is complete: the mole may carry a pickaxe (just for looks). */
+  allDone = false;
+  pickaxe = false;
   /** How many diggable blocks were left at the last count, and the mine version it was counted at. */
   private leftCount = -1;
   private leftVersion = -1;
@@ -359,6 +364,7 @@ export class Game {
     this.offer = null;
     this.mole = 0;
     this.swept = this.shadow = this.crown = false;
+    this.allDone = this.pickaxe = false;
     this.leftCount = this.leftVersion = -1;
     this.moleHats = [];
     this.moleHat = null;
@@ -528,7 +534,7 @@ export class Game {
       paint: { ...p1.paint }, paints: [...this.paints], skills: [...p1.skills],
       stickers: [...this.stickers], horns: [...this.horns], sticker: p1.sticker, horn: p1.horn, worm: this.wormBeaten,
       residents: this.residents.map((r) => ({ ...r })), lost: this.lost ? { ...this.lost, carriedBy: null } : null, offer: this.offer ? { ...this.offer } : null,
-      mole: this.mole, moleHats: [...this.moleHats], moleHat: this.moleHat, swept: this.swept, shadow: this.shadow, crown: this.crown,
+      mole: this.mole, moleHats: [...this.moleHats], moleHat: this.moleHat, swept: this.swept, shadow: this.shadow, crown: this.crown, allDone: this.allDone, pickaxe: this.pickaxe,
       contracts: this.contracts.map((c) => ({ ...c })), contractDay: this.contractDay, prestige: this.prestige, savedAt: Date.now(),
       ...(mate ? { mate } : {}),
     };
@@ -542,7 +548,7 @@ export class Game {
       beacons: this.beacons, contracts: this.contracts, prestige: this.prestige, checkpoints: this.checkpoints,
       stickers: this.stickers, horns: this.horns, worm: this.wormBeaten,
       residents: this.residents, lost: this.lost, offer: this.offer, mole: this.mole, moleHats: this.moleHats, moleHat: this.moleHat,
-      swept: this.swept, shadow: this.shadow, crown: this.crown,
+      swept: this.swept, shadow: this.shadow, crown: this.crown, allDone: this.allDone, pickaxe: this.pickaxe,
       crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: c.slots, ...(c.money ? { money: c.money } : {}) })),
     };
   }
@@ -1222,6 +1228,10 @@ export class Game {
         this.onAchievement(a, n, reward);
       }
     }
+    if (!this.allDone && ACHIEVEMENTS.every((a) => (this.achieved[a.id] ?? 0) >= a.tiers.length)) {
+      this.allDone = this.pickaxe = true;
+      this.toast("Every achievement done! Your mole gets a pickaxe to carry (Paint Shop).", "good");
+    }
   }
 
   /** Something happens nearby: a vein of ore starts to glint, or you hear an old miner's crate. */
@@ -1866,6 +1876,8 @@ export class Game {
     this.swept = !!s.swept;
     this.shadow = this.swept && !!s.shadow;
     this.crown = this.swept && !!s.crown;
+    this.allDone = !!s.allDone;
+    this.pickaxe = this.allDone && !!s.pickaxe;
   }
 
   // ---------------------------------------------------------------- the mole
@@ -1880,6 +1892,8 @@ export class Game {
   /** Clean Sweep's rewards: the Shadow skin and the crown, on or off. */
   setShadow(on: boolean) { if (this.swept) this.shadow = !!on; }
   setCrown(on: boolean) { if (this.swept) this.crown = !!on; }
+  /** The mole's pickaxe, on or off (once every achievement is complete). */
+  setPickaxe(on: boolean) { if (this.allDone) this.pickaxe = !!on; }
 
   /** Price of the mole or its next level, or null at the top. */
   molePrice(): number | null { return this.mole >= MOLE.prices.length ? null : MOLE.prices[this.mole]; }

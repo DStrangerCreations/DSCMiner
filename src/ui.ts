@@ -913,6 +913,7 @@ export class UI {
         <button class="look${g.crown ? " on" : ""}" data-act="crown">Crown · ${g.crown ? "on" : "off"}</button></div>` : "";
     return `${sweep}<h3 class="sub">Sticker</h3><div class="looks">${stickers}</div>
       <h3 class="sub">Horn <small>(${esc(keyLabel(keys.horn))} or Y)</small></h3><div class="looks">${horns}</div>${g.mole ? `
+      ${g.allDone ? `<h3 class="sub">Mole's pickaxe</h3><div class="looks"><button class="look${g.pickaxe ? " on" : ""}" data-act="pickaxe">Pickaxe · ${g.pickaxe ? "on" : "off"}</button></div>` : ""}
       <h3 class="sub">Mole hat</h3><div class="looks">${[`<button class="look${g.moleHat ? "" : " on"}" data-act="molehat" data-id="">None</button>`]
         .concat(MOLE_HATS.filter((h) => !h.reward || g.moleHats.includes(h.id)).map((h) => g.moleHats.includes(h.id)
           ? `<button class="look${g.moleHat === h.id ? " on" : ""}" data-act="molehat" data-id="${h.id}">${h.name}</button>`
@@ -1423,6 +1424,7 @@ export class UI {
       case "mole": if (g.buyMole()) { this.toast(g.mole === 1 ? "A mole hops onto your tank! It points at what it smells." : `Your mole is now level ${g.mole}: it smells further.`, "good"); this.save("shop"); } break;
       case "shadow": g.setShadow(!g.shadow); this.save("shop"); break;
       case "crown": g.setCrown(!g.crown); this.save("shop"); break;
+      case "pickaxe": g.setPickaxe(!g.pickaxe); this.save("shop"); break;
       case "molehat": g.setMoleHat(btn.dataset.id || null); this.save("shop"); break;
       case "buymolehat": if (g.buyMoleHat(btn.dataset.id!)) { this.toast("Your mole loves its new hat!", "good"); this.save("shop"); } break;
       case "smelt": {

@@ -618,6 +618,7 @@ export class Renderer {
       g.beginPath();
       g.arc(u * 0.17, -u * 0.12, u * 0.025, 0, Math.PI * 2);
       g.fill(); // a rosy cheek
+      if (game.pickaxe) this.molePick(u * 0.13, -u * 0.03, -0.35, u);
       paw(u * 0.12, -u * 0.02, 0.3);
       paw(u * 0.01, u * 0.0, 0.5);
       if (game.moleHat) this.moleHat(game.moleHat, u * 0.11, -u * 0.22, u, false);
@@ -632,6 +633,7 @@ export class Renderer {
       g.beginPath();
       g.ellipse(u * 0.02, u * 0.03, u * 0.22, u * 0.17, 0, 0, Math.PI * 2);
       g.fill();
+      if (game.pickaxe) this.molePick(u * 0.12, u * 0.15, 1.9, u);
       paw(u * 0.12, -u * 0.13, -0.5);
       paw(u * 0.12, u * 0.13, 0.5);
       fur(-u * 0.04, 0, u * 0.19, u * 0.15);
@@ -665,6 +667,45 @@ export class Renderer {
     g.restore();
   }
 
+  /** The mole's pickaxe: a wooden handle from its paw at (x, y), turned by `rot`, with a steel pick on top. */
+  private molePick(x: number, y: number, rot: number, u: number) {
+    const g = this.g;
+    g.save();
+    g.translate(x, y);
+    g.rotate(rot);
+    g.lineCap = "round";
+    g.strokeStyle = "#6b4423";
+    g.lineWidth = u * 0.04;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(0, -u * 0.36);
+    g.stroke();
+    g.strokeStyle = "#8a5a2e";
+    g.lineWidth = u * 0.015;
+    g.beginPath();
+    g.moveTo(-u * 0.008, -u * 0.02);
+    g.lineTo(-u * 0.008, -u * 0.32);
+    g.stroke();
+    // the pick: a curved steel head with sharp ends
+    g.strokeStyle = "#9aa3ad";
+    g.lineWidth = u * 0.05;
+    g.beginPath();
+    g.moveTo(-u * 0.16, -u * 0.3);
+    g.quadraticCurveTo(0, -u * 0.43, u * 0.16, -u * 0.3);
+    g.stroke();
+    g.strokeStyle = "#d8dde3";
+    g.lineWidth = u * 0.015;
+    g.beginPath();
+    g.moveTo(-u * 0.13, -u * 0.32);
+    g.quadraticCurveTo(0, -u * 0.43, u * 0.13, -u * 0.32);
+    g.stroke();
+    g.fillStyle = "#5a5f68";
+    g.beginPath();
+    g.arc(0, -u * 0.37, u * 0.03, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+
   /** Clean Sweep's crown on top of the turret, turned with the tank. */
   private tankCrown(angle: number, cx: number, cy: number, top: boolean) {
     const { g, ts } = this;
@@ -672,12 +713,13 @@ export class Renderer {
     if (top) {
       g.translate(cx, cy);
       g.rotate(angle);
-      this.moleHat("crown", ts * 0.02, 0, ts * 1.5, true);
+      this.moleHat("crown", ts * 0.06, 0, ts * 1.3, true);
     } else {
       g.translate(cx, cy + ts * 0.14);
       g.rotate(angle);
       if (Math.cos(angle) < -0.01) g.scale(1, -1);
-      this.moleHat("crown", ts * 0.02, -ts * 0.27, ts * 1.4, false);
+      // on the flat middle of the turret roof (its front corner is rounded), the band sunk in a little
+      this.moleHat("crown", ts * 0.065, -ts * 0.225, ts * 0.95, false);
     }
     g.restore();
   }

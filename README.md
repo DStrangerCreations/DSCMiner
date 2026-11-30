@@ -102,6 +102,7 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - **Clean Sweep** (hidden achievement): dig out every block of the mine (lava, bedrock and the shops' concrete
   don't count). It unlocks the Shadow skin (a black, see-through tank and mole) and a crown for the tank and the
   mole; switch them on and off in the Paint Shop.
+- **Every achievement done** (all tiers, Clean Sweep included): your mole gets a pickaxe to carry, just for looks.
 - **Achievements pay:** from tier II on, every achievement tier gives a little money (ore achievements less); the
   reward of the next tier is shown on each card. Ore Miner and the collectors have a sixth tier at 1000.
 - **Prestige (New Game+):** once every part is Prismarine, the Garage offers a prestige: a new mine and a fresh start,
