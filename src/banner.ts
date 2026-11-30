@@ -88,7 +88,10 @@ export function drawBanner(c: HTMLCanvasElement, w: number) {
     const s = 2 + Math.floor(D() * 3);
     g.fillRect(tx + T * 0.6 + D() * T * 0.6, ty - T * 0.6 + D() * T * 1.1, s, s);
   }
-  drawTank(g, tx, ty, T * 1.35, {
+  // one tile big, like in the game; seen from the side the tank is drawn resting on the floor of its
+  // tile, so lift it by that amount to put it in the middle of the tunnel
+  const lift = (0.5 - 0.42 * 0.86) * T;
+  drawTank(g, tx, ty - lift, T, {
     drill: 6, engine: 6, armor: 6, tank: 6, cargo: 6, cooling: 6, angle: 0, spin: 0.35, track: 0.3, // every part at Iron III
     fill: 0.8, fillColors: ["#c9a588", "#26262c", "#c9a588", "#26262c", "#c9a588"], fuel: 0.8,
   });
