@@ -508,7 +508,9 @@ export class UI {
     }).join("");
     return `<p class="lead"><b>${g.carried} / ${g.cargoCap}</b> items carried · worth <b class="worth">${money(g.cargoValue())}</b></p>
       <div class="slots">${slots}</div>
-      <p class="hint">Drag a stack to another slot to sort · drag it out of the grid to drop it all · right-click to use or drop.</p>
+      <p class="hint">${matchMedia("(pointer: coarse)").matches
+        ? "Tap a stack to use or drop it · drag it to another slot to sort."
+        : "Drag a stack to another slot to sort · drag it out of the grid to drop it all · right-click to use or drop."}</p>
       ${this.ctxHtml()}`;
   }
 
@@ -607,12 +609,17 @@ export class UI {
 
   // ---------------------------------------------------------------- inventory: drag & right-click menu
 
-  /** Drag a stack: drop it on a slot to move or merge it, let go outside the grid to throw it all away. */
+  /**
+   * Drag a stack: drop it on a slot to move or merge it, let go outside the grid to throw it all away.
+   * On a touch screen a tap opens the Use / Drop menu, and dragging only moves stacks between slots
+   * (dropping by dragging out is too easy to do by accident with a finger).
+   */
   private startDrag(e: PointerEvent) {
     const slot = (e.target as HTMLElement).closest<HTMLElement>(".slot.full");
     if (!slot || this.kind !== "inventory" || e.button !== 0) return;
     e.preventDefault();
-    this.closeCtx();
+    const touch = e.pointerType !== "mouse";
+    if (!touch || !this.ctx) this.closeCtx();
     const from = Number(slot.dataset.i);
     const grid = $(this.panel, ".slots");
     let ghost: HTMLElement | null = null;
@@ -631,14 +638,23 @@ export class UI {
         slot.classList.add("dragging");
       }
       ghost.style.transform = `translate(${ev.clientX - 28}px, ${ev.clientY - 28}px)`;
-      ghost.classList.toggle("trash", outside(ev));
+      ghost.classList.toggle("trash", !touch && outside(ev));
     };
     const up = (ev: PointerEvent) => {
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", up);
-      if (!ghost) return;
+      if (!ghost) {
+        // a tap on a touch screen: open the menu for this stack (a second tap closes it)
+        if (touch) {
+          const i = Number(slot.dataset.i);
+          if (this.ctx?.i === i) this.closeCtx();
+          else this.openCtxAt(slot);
+        }
+        return;
+      }
       ghost.remove();
       if (outside(ev)) {
+        if (touch) return; // let go outside the grid: nothing happens
         const d = this.game.drop(from);
         if (d) this.toast(`Dropped ${d.n}× ${ITEMS[d.id].name}`);
       } else {
@@ -659,6 +675,13 @@ export class UI {
     if (!slot) return this.closeCtx();
     const r = this.panel.getBoundingClientRect();
     this.ctx = { i: Number(slot.dataset.i), x: e.clientX - r.left + this.panel.scrollLeft, y: e.clientY - r.top + this.panel.scrollTop, ask: false };
+    this.render();
+  }
+
+  /** Opens the Use / Drop menu next to a slot (a tap on a phone, or A on a controller). */
+  private openCtxAt(slot: HTMLElement) {
+    const r = this.panel.getBoundingClientRect(), s = slot.getBoundingClientRect();
+    this.ctx = { i: Number(slot.dataset.i), x: s.left + s.width / 2 - r.left + this.panel.scrollLeft, y: s.top + s.height / 2 - r.top + this.panel.scrollTop, ask: false };
     this.render();
   }
 
@@ -699,7 +722,8 @@ export class UI {
   private onClick(e: MouseEvent) {
     const btn = (e.target as HTMLElement).closest("button");
     if (!btn) {
-      if (this.ctx && !(e.target as HTMLElement).closest(".ctx")) this.closeCtx();
+      // a click next to the menu closes it (a tap on a slot opens a menu itself, see startDrag)
+      if (this.ctx && !(e.target as HTMLElement).closest(".ctx, .slot.full")) this.closeCtx();
       return;
     }
     if (btn.disabled) return;

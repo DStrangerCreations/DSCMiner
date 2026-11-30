@@ -374,6 +374,12 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .seg button { border: 0; border-radius: 0; padding: 6px 16px; background: var(--card); font-weight: 700; }
 .seg button.on { background: var(--blue); color: #fff; }
 
+/* phones: the whole interface a bit smaller, so more of the mine stays visible (the UI scale option still applies) */
+@media (pointer: coarse) and (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
+  .hud, .depthmeter, .keys, .prompt, .toasts, .panel, .announce { zoom: calc(var(--ui, 1) * 0.8); }
+  .touch { zoom: 0.88; }
+}
+
 /* garage: Prismarine has 5 upgrades, so its group of pips is wider; dark tiers get a thin edge */
 .pipgroup.prism { flex: 1.67; }
 .pip.on { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
