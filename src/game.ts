@@ -2,7 +2,7 @@
 // The tank moves one tile at a time in four directions and turns to face where it goes.
 import {
   BOOST, CRACK_HEAL, DAY, FUEL, HULL, JERRYCAN_FUEL, LED, MAX_LEVEL, PHYS, REPAIR_KIT_HULL, START_MONEY, STEPS, TOOL_PRICE,
-  UPGRADES, armorWear, cargoSlots, drillPower, tankLiters, upgradePrice, type Levels, type UpgradeKey,
+  UPGRADES, armorWear, cargoSlots, drillPower, speedBonus, tankLiters, upgradePrice, type Levels, type UpgradeKey,
 } from "./config";
 import { ACHIEVEMENTS, newStats, tiersReached, type AchievementDef, type Stats } from "./achievements";
 import { ITEMS, ITEM_ORDER, type ItemId } from "./items";
@@ -324,7 +324,7 @@ export class Game {
   private updateMove(dt: number, drains: boolean) {
     const m = this.move!;
     const boost = this.boostTime > 0 ? BOOST.speed : 1;
-    const speed = (m.dr < 0 ? PHYS.climb : PHYS.speed) * boost;
+    const speed = (m.dr < 0 ? PHYS.climb : PHYS.speed) * boost * speedBonus(this.levels);
     this.track += speed * dt;
     this.spin += dt * 1.5;
     if (drains) this.fuel -= (m.dr < 0 ? FUEL.climb : FUEL.drive) * (boost > 1 ? BOOST.fuel : 1) * dt;

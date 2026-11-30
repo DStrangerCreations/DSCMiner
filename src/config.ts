@@ -1,35 +1,55 @@
 // All balance numbers live here, so the game can be tuned without touching the logic.
 
-/** Upgrade tiers: tier 0 is the stock part, tiers 1-6 the materials. Every tier takes 3 upgrades. */
-export const TIER_NAMES = ["Stock", "Copper", "Iron", "Gold", "Emerald", "Amethyst", "Cobalt"] as const;
-export const TIER_COLORS = ["#8d8f96", "#c8743a", "#a9b2bd", "#f2c037", "#2fcf7a", "#a560e8", "#2f6bff"];
+/**
+ * Upgrade tiers: tier 0 is the stock part, then the materials. Most tiers take 3 upgrades;
+ * Prismarine, the last one, takes 5.
+ */
+export const TIER_NAMES = ["Stock", "Copper", "Iron", "Gold", "Emerald", "Amethyst", "Cobalt", "Obsidian", "Prismarine"] as const;
+export const TIER_COLORS = ["#8d8f96", "#c8743a", "#a9b2bd", "#f2c037", "#2fcf7a", "#a560e8", "#2f6bff", "#4b3a63", "#3fd6c4"];
+/** Tier colours for text and bars in the menus: dark Obsidian gets a lighter shade so it stays readable. */
+export const TIER_UI_COLORS = TIER_COLORS.map((c, t) => (TIER_NAMES[t] === "Obsidian" ? "#9d84c9" : c));
+/** Upgrades per tier (tier 0, the stock part, has none). */
+export const TIER_STEPS = [0, 3, 3, 3, 3, 3, 3, 3, 5];
+/** Upgrades per tier in the first version of the game (for loading old saves). */
 export const STEPS = 3;
-export const MAX_LEVEL = 6 * STEPS; // 18 upgrades per part
+/** The level a part has once tier t is complete: 0, 3, 6, … 18, 21, 26. */
+const TIER_END = TIER_STEPS.map((_, t) => TIER_STEPS.slice(0, t + 1).reduce((a, b) => a + b, 0));
+export const MAX_LEVEL = TIER_END[TIER_END.length - 1]; // 26 upgrades per part
+export const PRISMARINE = TIER_NAMES.indexOf("Prismarine");
 
 export type UpgradeKey = "drill" | "armor" | "tank" | "cargo";
 export type Levels = Record<UpgradeKey, number>;
 
-/** The material tier a level belongs to (0 = stock, 1-3 = copper, 4-6 = iron, …). */
-export const tierOf = (level: number) => Math.ceil(level / STEPS);
-const ROMAN = ["I", "II", "III"];
-/** "Stock", "Copper I", "Copper II", … "Cobalt III". */
-export const levelName = (level: number) => (level === 0 ? "Stock" : `${TIER_NAMES[tierOf(level)]} ${ROMAN[(level - 1) % STEPS]}`);
+/** The material tier a level belongs to (0 = stock, 1-3 = copper, 4-6 = iron, … 22-26 = prismarine). */
+export const tierOf = (level: number) => (level <= 0 ? 0 : TIER_END.findIndex((end) => level <= end));
+/** Which upgrade of its tier a level is (0 = the first). */
+export const stepOf = (level: number) => level - 1 - TIER_END[tierOf(level) - 1];
+const ROMAN = ["I", "II", "III", "IV", "V"];
+/** "Stock", "Copper I", "Copper II", … "Prismarine V". */
+export const levelName = (level: number) => (level === 0 ? "Stock" : `${TIER_NAMES[tierOf(level)]} ${ROMAN[stepOf(level)]}`);
 
-/** Values per tier; the 3 upgrades of a tier each add a third of the step to the next tier. */
+/** Values per tier; each upgrade of a tier adds an equal part of the step to the next tier. */
 const per = (tiers: number[]) => (level: number) => {
-  const t = level / STEPS, i = Math.floor(t), f = t - i;
-  return i >= tiers.length - 1 ? tiers[tiers.length - 1] : tiers[i] + (tiers[i + 1] - tiers[i]) * f;
+  if (level >= MAX_LEVEL) return tiers[tiers.length - 1];
+  const t = Math.max(0, TIER_END.findIndex((end, i) => level >= end && level < TIER_END[i + 1]));
+  const f = (level - TIER_END[t]) / (TIER_END[t + 1] - TIER_END[t]);
+  return tiers[t] + (tiers[t + 1] - tiers[t]) * f;
 };
+// Obsidian is 10% better than Cobalt at everything, Prismarine another 25% better than Obsidian
+const OBS = 1.1, PRISM = 1.25;
 /** Dig speed multiplier. */
-export const drillPower = per([1, 1.45, 2, 2.7, 3.6, 4.8, 6.4]);
-/** Share of the underground wear that still reaches the tank. */
-export const armorWear = per([1, 0.78, 0.6, 0.46, 0.35, 0.27, 0.2]);
+export const drillPower = per([1, 1.45, 2, 2.7, 3.6, 4.8, 6.4, 6.4 * OBS, 6.4 * OBS * PRISM]);
+/** Share of the underground wear that still reaches the tank (less is better). */
+export const armorWear = per([1, 0.78, 0.6, 0.46, 0.35, 0.27, 0.2, 0.2 / OBS, 0.2 / OBS / PRISM]);
 /** Fuel tank size in litres. */
-export const tankLiters = (l: number) => Math.round(per([12, 18, 26, 36, 50, 68, 90])(l));
+export const tankLiters = (l: number) => Math.round(per([12, 18, 26, 36, 50, 68, 90, 90 * OBS, 90 * OBS * PRISM])(l));
 /** How many items the cargo hold carries. */
-export const cargoSlots = (l: number) => Math.round(per([25, 40, 55, 70, 85, 100, 120])(l));
+export const cargoSlots = (l: number) => Math.round(per([25, 40, 55, 70, 85, 100, 120, 120 * OBS, 120 * OBS * PRISM])(l));
+/** Prismarine's special bonus: as soon as any part reaches Prismarine, the tank drives 1.2× as fast. */
+export const PRISMARINE_SPEED = 1.2;
+export const speedBonus = (levels: Levels) => (Object.values(levels).some((l) => tierOf(l) >= PRISMARINE) ? PRISMARINE_SPEED : 1);
 
-const TIER_PRICE = [0, 150, 600, 2000, 6000, 16000, 40000];
+const TIER_PRICE = [0, 150, 600, 2000, 6000, 16000, 40000, 100000, 250000];
 
 export interface UpgradeDef {
   key: UpgradeKey;
@@ -46,10 +66,11 @@ export const UPGRADES: UpgradeDef[] = [
   { key: "cargo", name: "Cargo Hold", blurb: "Carry more blocks, ore and gems.", mult: 0.9, stat: (l) => `${cargoSlots(l)} items` },
 ];
 
-/** Price of upgrade `level` (1-18): a third of the tier price, a bit more for each step within the tier. */
+/** Price of upgrade `level` (1-26): the tier price spread over its upgrades, a bit more for each step within the tier. */
 export const upgradePrice = (u: UpgradeDef, level: number) => {
-  const step = (level - 1) % STEPS;
-  return Math.round((TIER_PRICE[tierOf(level)] * u.mult * [0.8, 1, 1.2][step]) / STEPS / 5) * 5;
+  const t = tierOf(level), n = TIER_STEPS[t];
+  const factor = 0.8 + (0.4 * stepOf(level)) / (n - 1);
+  return Math.round((TIER_PRICE[t] * u.mult * factor) / n / 5) * 5;
 };
 
 /** Movement in tiles per second. The tank moves one tile at a time in four directions; there is no gravity. */

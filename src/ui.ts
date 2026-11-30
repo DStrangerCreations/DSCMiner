@@ -1,8 +1,8 @@
 // HUD and every screen: title, new game, pause menu, achievements, options, the four shops,
 // the inventory and the rescue screen. Plain DOM, re-rendered when something changes.
 import {
-  BOOST, FUEL, HULL, LED, MAX_LEVEL, METERS_PER_TILE, STEPS, TIER_COLORS, TIER_NAMES, TOOL_PRICE, UPGRADES, levelName,
-  tierOf, upgradePrice, type UpgradeKey,
+  BOOST, FUEL, HULL, LED, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
+  levelName, tierOf, upgradePrice, type UpgradeKey,
 } from "./config";
 import { ACHIEVEMENTS, type AchievementDef } from "./achievements";
 import { drawBanner } from "./banner";
@@ -378,9 +378,16 @@ export class UI {
       const lvl = g.levels[u.key];
       const maxed = lvl >= MAX_LEVEL;
       const price = maxed ? 0 : upgradePrice(u, lvl + 1);
-      // 6 materials, 3 upgrades each
-      const pips = TIER_NAMES.slice(1).map((n, t) => `<span class="pipgroup" title="${n}">${[0, 1, 2].map((s) =>
-        `<i class="pip${t * STEPS + s < lvl ? " on" : ""}" style="--c:${TIER_COLORS[t + 1]}"></i>`).join("")}</span>`).join("");
+      // one group of pips per material: 3 upgrades each, 5 for Prismarine
+      let before = 0;
+      const pips = TIER_NAMES.slice(1).map((n, i) => {
+        const t = i + 1, from = before;
+        before += TIER_STEPS[t];
+        return `<span class="pipgroup${t === PRISMARINE ? " prism" : ""}" title="${n}">${Array.from({ length: TIER_STEPS[t] }, (_, s) =>
+          `<i class="pip${from + s < lvl ? " on" : ""}" style="--c:${TIER_COLORS[t]}"></i>`).join("")}</span>`;
+      }).join("");
+      const bonus = tierOf(lvl + 1) >= PRISMARINE || tierOf(lvl) >= PRISMARINE
+        ? `<div class="bonus">Prismarine bonus: your tank drives ${PRISMARINE_SPEED}× as fast${tierOf(lvl) >= PRISMARINE ? "" : " once a part reaches it"}.</div>` : "";
       const next = levelName(lvl + 1);
       const button = maxed
         ? `<button disabled>Maxed out</button>`
@@ -391,7 +398,7 @@ export class UI {
         <p>${u.blurb}</p>
         <div class="pips">${pips}</div>
         <div class="stat">${u.stat(lvl)}${maxed ? "" : ` <span class="arrow">→</span> <b>${u.stat(lvl + 1)}</b>`}</div>
-        ${button}
+        ${bonus}${button}
       </div>`;
     }).join("");
     const cost = g.repairCost();

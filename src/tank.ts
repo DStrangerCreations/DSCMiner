@@ -28,14 +28,22 @@ const STOCK: Record<PaintPart, string> = {
   hull: "#5f6b46", turret: "#6a7356", drill: "#8d929c", tracks: "#1b1d23", drums: "#7a8268", hopper: "#7a5634",
 };
 let paint: Paintjob = {};
+/** The real tier of each upgrade. Shapes stop growing at Cobalt (tier 6); Obsidian and Prismarine only change the colour. */
+let real = { drill: 0, armor: 0, tank: 0, cargo: 0 };
+const SHAPE_MAX = 6;
+const UPGRADE_OF: Record<PaintPart, keyof typeof real> = { hull: "armor", turret: "drill", drill: "drill", tracks: "armor", drums: "tank", hopper: "cargo" };
+/** The colour of an upgrade tier, from the real (not the shape) tier of that upgrade. */
+const tierColor = (u: keyof typeof real) => TIER_COLORS[real[u]];
 
 /** Colour of a part: its paint, or else the colour of its upgrade tier. */
-const colorOf = (part: PaintPart, tier: number) => paint[part] ?? (tier === 0 ? STOCK[part] : TIER_COLORS[tier]);
+const colorOf = (part: PaintPart, tier: number) => paint[part] ?? (tier === 0 ? STOCK[part] : tierColor(UPGRADE_OF[part]));
 
 /** Draws the tank centred on (cx, cy); `u` is one tile in pixels. The body fits in one tile. */
 export function drawTank(g: CanvasRenderingContext2D, cx: number, cy: number, u: number, L: TankLook) {
   paint = L.paint ?? {};
-  const T = { drill: tierOf(L.drill), armor: tierOf(L.armor), tank: tierOf(L.tank), cargo: tierOf(L.cargo) };
+  real = { drill: tierOf(L.drill), armor: tierOf(L.armor), tank: tierOf(L.tank), cargo: tierOf(L.cargo) };
+  const shape = (t: number) => Math.min(SHAPE_MAX, t);
+  const T = { drill: shape(real.drill), armor: shape(real.armor), tank: shape(real.tank), cargo: shape(real.cargo) };
   // the body is drawn a bit smaller than a tile, the drill a bit bigger, so the drill stands out
   const S = 0.86;
   const fromAbove = L.top ?? Math.abs(Math.sin(L.angle)) > 0.7;
@@ -181,7 +189,7 @@ function tracks(g: CanvasRenderingContext2D, dist: number, tier: number) {
     g.fillRect(x1 + x0 - x - 0.04, y1 - 0.026, 0.04, 0.026);
   }
   // road wheels with a rim and a hub cap, plus a small idler at the back
-  const hub = tier === 0 ? "#8a8f99" : shade(TIER_COLORS[tier], 0.2);
+  const hub = tier === 0 ? "#8a8f99" : shade(tierColor("armor"), 0.2);
   for (const x of [-0.29, -0.1, 0.09, 0.27]) {
     g.fillStyle = "#2a2d35";
     g.beginPath();
@@ -293,7 +301,7 @@ function hull(g: CanvasRenderingContext2D, tier: number) {
 
 function hopper(g: CanvasRenderingContext2D, tier: number, fill: number, colors: string[]) {
   const h = 0.09 + tier * 0.02, x0 = -0.41, x1 = -0.1 + tier * 0.008, yb = -0.05, top = yb - h;
-  const col = paint.hopper ?? (tier === 0 ? STOCK.hopper : shade(TIER_COLORS[tier], -0.2));
+  const col = paint.hopper ?? (tier === 0 ? STOCK.hopper : shade(tierColor("cargo"), -0.2));
   if (fill > 0) {
     // ore pile peeking over the rim
     const peak = 0.02 + fill * 0.09;
@@ -499,7 +507,7 @@ function topView(g: CanvasRenderingContext2D, T: { drill: number; armor: number;
 
   // cargo hopper behind the turret, with ore inside
   const hw = 0.11 + T.cargo * 0.01, hx = -0.1 - hw, hh = 0.1 + T.cargo * 0.008;
-  const hc = paint.hopper ?? (T.cargo === 0 ? STOCK.hopper : shade(TIER_COLORS[T.cargo], -0.2));
+  const hc = paint.hopper ?? (T.cargo === 0 ? STOCK.hopper : shade(tierColor("cargo"), -0.2));
   g.fillStyle = shade(hc, 0.25);
   g.fillRect(hx - 0.015, -hh - 0.015, hw + 0.03, 2 * hh + 0.03);
   g.fillStyle = hc;
