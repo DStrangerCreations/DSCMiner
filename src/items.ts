@@ -4,7 +4,7 @@ export type ItemId =
   | "dirt" | "clay" | "stone" | "granite" | "basalt"
   | "coal" | "copper" | "iron" | "silver" | "gold" | "cobalt"
   | "emerald" | "amethyst" | "sapphire" | "ruby" | "diamond"
-  | "teleport" | "repairkit" | "jerrycan";
+  | "teleport" | "repairkit" | "jerrycan" | "dynamite" | "beacon" | "support";
 
 export type ItemKind = "rock" | "ore" | "gem" | "tool";
 
@@ -35,6 +35,9 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   teleport: { name: "Teleport Home", value: 0, color: "#7c5cff", kind: "tool" },
   repairkit: { name: "Repair Kit", value: 0, color: "#4caf50", kind: "tool" },
   jerrycan: { name: "Jerrycan", value: 0, color: "#c0392b", kind: "tool" },
+  dynamite: { name: "Dynamite", value: 0, color: "#d63a2a", kind: "tool" },
+  beacon: { name: "Lift Beacon", value: 0, color: "#ffb02e", kind: "tool" },
+  support: { name: "Support Beam", value: 0, color: "#a06a36", kind: "tool" },
 };
 
 /** Display order: cheap rock first, rare gems after, tools last. */

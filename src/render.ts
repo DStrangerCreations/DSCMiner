@@ -3,8 +3,8 @@ import { DAY, LED } from "./config";
 import { drawSky } from "./sky";
 import { drawTank } from "./tank";
 import { DIRS, type Dir, type Game } from "./game";
-import { crackTex, grassTex, materialTex, oreTex, wallTex } from "./textures";
-import { AIR, BUILDINGS, DIRT, H, ORE0, SURF, W, materialAt, type Building } from "./world";
+import { crackTex, gasTex, grassTex, lavaTex, materialTex, oreTex, supportTex, wallTex } from "./textures";
+import { AIR, BUILDINGS, DIRT, GAS, H, LAVA, SUPPORT, SURF, W, isOre, materialAt, type Building } from "./world";
 import { clamp } from "./util";
 import { settings } from "./settings";
 
@@ -31,6 +31,8 @@ export class Renderer {
   private cams = [{ x: 0, y: 0, ready: false }, { x: 0, y: 0, ready: false }];
   /** Two players far apart: each gets half the screen. */
   split = false;
+  /** Lava on screen this frame (screen pixels): it glows through the darkness. */
+  private lava: [number, number][] = [];
 
   constructor(private canvas: HTMLCanvasElement) {
     this.g = canvas.getContext("2d")!;
@@ -132,6 +134,7 @@ export class Renderer {
     this.tiles(game, camX, camY);
     for (const b of BUILDINGS) this.building(b, b.c0 * ts - camX, SURF * ts - camY, game.nightness);
     for (const c of game.crates) this.crate(c.c * ts - camX, c.r * ts - camY);
+    game.beacons.forEach(([bc, br]) => this.beacon(bc * ts - camX, br * ts - camY, game.time));
 
     for (const p of game.particles) {
       g.globalAlpha = clamp(p.life / p.max, 0, 1);
@@ -142,6 +145,21 @@ export class Renderer {
     g.globalAlpha = 1;
 
     const spots: [number, number, Dir][] = [];
+    const at = (i: number) => game.as(i, () => [game.cx * ts - camX, game.cy * ts - camY]);
+    game.players.forEach((t) => {
+      if (t.towedBy === null || !game.players[t.towedBy]) return;
+      const [ax, ay] = at(game.players.indexOf(t)), [bx, by] = at(t.towedBy);
+      // a sagging steel cable
+      g.strokeStyle = "#1b1d23";
+      g.lineWidth = Math.max(2, ts * 0.07);
+      g.beginPath();
+      g.moveTo(ax, ay);
+      g.quadraticCurveTo((ax + bx) / 2, (ay + by) / 2 + ts * 0.25, bx, by);
+      g.stroke();
+      g.strokeStyle = "#8a8f99";
+      g.lineWidth = Math.max(1, ts * 0.025);
+      g.stroke();
+    });
     game.players.forEach((t, i) => game.as(i, () => {
       const shake = t.shake * 1.5;
       const cx = game.cx * ts - camX + (Math.random() - 0.5) * shake;
@@ -202,6 +220,8 @@ export class Renderer {
     const r0 = Math.max(0, Math.floor(camY / ts)), r1 = Math.min(H - 1, Math.floor((camY + h) / ts));
     const e = Math.max(2, Math.round(ts * 0.07));
     const world = game.world;
+    this.lava = [];
+    const frame = Math.floor(game.time * 2.5) % 4;
     for (let r = r0; r <= r1; r++) {
       const mat = materialAt(r);
       for (let c = c0; c <= c1; c++) {
@@ -211,7 +231,17 @@ export class Renderer {
           if (r >= SURF) g.drawImage(wallTex(mat, v), sx, sy, ts, ts);
           continue;
         }
-        g.drawImage(t >= ORE0 ? oreTex(t, mat, v) : materialTex(t, v), sx, sy, ts, ts);
+        if (t === LAVA) {
+          g.drawImage(lavaTex((frame + v) % 4), sx, sy, ts, ts);
+          if (this.lava.length < 48) this.lava.push([sx + ts / 2, sy + ts / 2]);
+          continue;
+        }
+        if (t === SUPPORT) {
+          g.drawImage(wallTex(mat, v), sx, sy, ts, ts);
+          g.drawImage(supportTex(), sx, sy, ts, ts);
+          continue;
+        }
+        g.drawImage(isOre(t) ? oreTex(t, mat, v) : t === GAS ? gasTex(mat, v) : materialTex(t, v), sx, sy, ts, ts);
         // soft edges where a block meets an open tunnel
         g.fillStyle = "rgba(0,0,0,.32)";
         if (world.get(c, r + 1) === AIR) g.fillRect(sx, sy + ts - e, ts, e);
@@ -228,6 +258,21 @@ export class Renderer {
         if (crack) g.drawImage(crackTex(Math.min(4, 1 + Math.floor(crack.p * 4))), sx, sy, ts, ts);
       }
     }
+  }
+
+  /** A lift beacon: a little post with a blinking orange lamp. */
+  private beacon(x: number, y: number, time: number) {
+    const { g, ts } = this;
+    if (x < -ts || y < -ts || x > this.w || y > this.h) return;
+    g.fillStyle = "#3a3d46";
+    g.fillRect(x + ts * 0.3, y + ts * 0.82, ts * 0.4, ts * 0.12);
+    g.fillStyle = "#5a5d66";
+    g.fillRect(x + ts * 0.46, y + ts * 0.35, ts * 0.08, ts * 0.5);
+    const on = Math.sin(time * 4) > 0;
+    g.fillStyle = on ? "#ffd36b" : "#b8741a";
+    g.beginPath();
+    g.arc(x + ts / 2, y + ts * 0.3, ts * 0.12, 0, Math.PI * 2);
+    g.fill();
   }
 
   /** A wooden crate with your lost cargo in it. */
@@ -548,6 +593,9 @@ export class Renderer {
       const [ax, ay] = DIRS[dir];
       light(cx + ax * 1.6 * ts * reach, cy + ay * 1.6 * ts * reach, ts * 4.8 * reach, 0.95);
     }
+    // lava glows, and so do the lift beacons
+    for (const [lx, ly] of this.lava) light(lx, ly, ts * 1.8, 0.8);
+    for (const [bc, br] of game.beacons) light(bc * ts - camX + ts / 2, br * ts - camY + ts * 0.3, ts * 1.6, 0.7);
     if (game.nightness > 0) {
       // the shops light up the platform at night
       for (const b of BUILDINGS) light(((b.c0 + b.c1 + 1) / 2) * ts - camX, SURF * ts - camY - ts, ts * 3.2, 0.7 * game.nightness);

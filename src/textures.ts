@@ -397,9 +397,31 @@ function lump(p: Pix, mat: number, seed: number) {
     tone(hex(MAT_BASE[mat]), -0.6));
 }
 
-/** Tools from the market: a jerrycan, a repair kit and a glowing teleport orb. */
+/** Tools from the market: a jerrycan, a repair kit, a teleport orb, dynamite, a lift beacon and a support beam. */
 function toolIcon(p: Pix, id: ItemId) {
-  if (id === "jerrycan") {
+  if (id === "dynamite") {
+    // three red sticks tied together, with a fuse
+    const red = hex("#d63a2a");
+    shape(p, (x, y) => x >= 3 && x <= 12 && y >= 5 && y <= 14 && !((x === 6 || x === 9) && y > 5 && y < 14),
+      (x, y) => tone(red, (x % 3 === 0 ? 0.2 : 0) - (y - 5) * 0.02), tone(red, -0.6));
+    shape(p, (x, y) => x >= 3 && x <= 12 && y >= 9 && y <= 10, () => hex("#3a2a1a"), null); // string
+    for (const [x, y] of [[8, 4], [8, 3], [9, 2], [10, 2]] as const) p.set(x, y, hex("#d8c8a0"));
+    p.set(11, 1, hex("#ffd21f"));
+    p.set(12, 1, hex("#ff8a1e"));
+  } else if (id === "beacon") {
+    // a post with an orange lamp on top
+    const lamp = hex("#ffb02e");
+    shape(p, (x, y) => x >= 7 && x <= 8 && y >= 6 && y <= 13, () => hex("#5a5d66"), null);
+    shape(p, (x, y) => x >= 4 && x <= 11 && y >= 13 && y <= 14, () => hex("#3a3d46"), hex("#1f2128"));
+    shape(p, (x, y) => (x - 7.5) ** 2 + (y - 4) ** 2 <= 10, (x, y) => tone(lamp, (7 - x + 4 - y) * 0.06), tone(lamp, -0.5));
+    p.set(6, 3, [255, 255, 230]);
+  } else if (id === "support") {
+    // a wooden beam with a metal band
+    const wood = hex("#a06a36");
+    shape(p, (x, y) => x + y >= 9 && x + y <= 13 && x >= 1 && x <= 14 && y >= 1 && y <= 14,
+      (x, y) => tone(wood, ((x * 7 + y * 3) % 5 === 0 ? -0.2 : 0.05)), tone(wood, -0.55));
+    shape(p, (x, y) => x + y >= 9 && x + y <= 13 && Math.abs(x - y) <= 1, () => hex("#8a8f99"), null);
+  } else if (id === "jerrycan") {
     const red = hex("#c0392b");
     shape(p, (x, y) => x >= 3 && x <= 12 && y >= 4 && y <= 14 && !(x === 3 && y === 4),
       (x, y) => (x < 6 ? tone(red, 0.25) : x > 10 ? tone(red, -0.25) : (x - y + 20) % 5 === 0 ? tone(red, -0.18) : red), tone(red, -0.6));
@@ -441,4 +463,60 @@ export function itemIcon(id: ItemId): string {
     icons.set(id, url);
   }
   return url;
+}
+
+// ---------------------------------------------------------------- hazards and beams
+
+/** A support beam players put down: a wooden frame with a cross brace. */
+export function supportTex(): HTMLCanvasElement {
+  return cached("support", () => {
+    const p = new Pix();
+    const wood = hex("#8a5a2e"), dark = hex("#4a2d14");
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const frame = x <= 1 || x >= 14 || y <= 1 || y >= 14;
+        const brace = Math.abs(x - y) <= 1 || Math.abs(x + y - 15) <= 1;
+        // planks behind the frame, darker in the gaps
+        const back = y % 5 === 0 ? tone(wood, -0.55) : tone(wood, -0.25 + ((x * 13 + y * 7) % 9) * 0.015);
+        p.set(x, y, frame ? (x + y) % 7 === 0 ? dark : tone(wood, 0.15) : brace ? tone(wood, 0.25) : back);
+      }
+    }
+    for (const [x, y] of [[1, 1], [14, 1], [1, 14], [14, 14], [7, 7], [8, 8]] as const) p.set(x, y, hex("#b8bcc4"));
+    return p.canvas();
+  });
+}
+
+/** Molten rock; four frames that the renderer cycles through so it slowly churns. */
+export function lavaTex(frame: number): HTMLCanvasElement {
+  return cached(`lava${frame}`, () => {
+    const p = new Pix();
+    const R = rng(77);
+    const blobs = Array.from({ length: 6 }, () => [R() * 16, R() * 16, 2 + R() * 3] as const);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        let heat = 0;
+        for (const [bx, by, br] of blobs) {
+          const ox = (bx + frame * 2.2) % 16, d = Math.hypot(((x - ox + 24) % 16) - 8, y - by);
+          heat = Math.max(heat, 1 - d / (br * 1.6));
+        }
+        const v = 0.3 + 0.7 * heat + Math.sin((x + frame * 3) * 0.9 + y * 0.5) * 0.08;
+        const c: RGB = v > 0.85 ? [255, 236, 140] : v > 0.6 ? [255, 160, 40] : v > 0.4 ? [232, 84, 20] : [150, 34, 14];
+        p.set(x, y, c);
+      }
+    }
+    return p.canvas();
+  });
+}
+
+/** A gas pocket: the rock of that depth with faint greenish veins (easy to miss). */
+export function gasTex(mat: number, v: number): HTMLCanvasElement {
+  return cached(`gas${mat}.${v}`, () => {
+    const p = materialPix(mat, v).clone();
+    const R = rng(1300 + v);
+    for (let i = 0; i < 7; i++) {
+      const x = Math.floor(R() * 14) + 1, y = Math.floor(R() * 14) + 1, c = p.get(x, y);
+      if (c) p.set(x, y, [Math.min(255, c[0] * 0.8 + 20), Math.min(255, c[1] * 0.8 + 60), Math.min(255, c[2] * 0.8 + 10)]);
+    }
+    return p.canvas();
+  });
 }

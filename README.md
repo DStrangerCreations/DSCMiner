@@ -44,8 +44,17 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
   or right-click → Drop… to drop a number of them. On a phone a tap opens that menu.
 - **Upgrades**: Drill, Armor, Fuel Tank and Cargo Hold, going Copper → Iron → Gold → Emerald → Amethyst → Cobalt
   → Obsidian (3 upgrades per tier) → Prismarine (5 upgrades). Obsidian is 10% better than Cobalt at everything,
-  Prismarine another 25%, and once all four parts have at least one
+  Prismarine another 25%, and once all five parts have at least one
   Prismarine upgrade the tank drives 1.2× as fast.
+- **Cooling** (fifth upgrade): below 3000 m the heat wears your hull, and lava burns it hard while you stand next
+  to it. Cooling cuts both.
+- **Hazards:** gas pockets from 1000 m look like normal rock (green wisps give them away) and explode when you
+  drill them out; lava veins from 4000 m can't be drilled or driven through.
+- **Market** (tabs Buy, Sell, Teleports): Teleport Home, Repair Kit, Jerrycan, Dynamite (blows up the 3×3 blocks
+  around you, dearer the deeper you have been), Lift Beacon (your own teleport point, up to 3), Support Beam (fills
+  the open spot in front of you, also over lava), the LED light and the Tow Cable.
+- **Tow cable (co-op):** stand next to a teammate who ran out of fuel and press Use; they follow you on the cable
+  until you reach the surface.
 - **Out of fuel:** a tow truck brings you back to the garage; you lose your cargo and pay a fee.
 
 There is no gravity: the tank stays wherever you stop it.

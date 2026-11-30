@@ -6,12 +6,12 @@
 // that arrives over the connection is checked before it is used: the other side could be anyone
 // who has the code.
 import { ACHIEVEMENTS, type AchievementDef } from "./achievements";
-import { TOOL_PRICE, UPGRADES } from "./config";
+import { BEACONS, TOOL_PRICE, UPGRADES } from "./config";
 import { cloud } from "./cloud";
 import { DIRS, Tank, type Dir, type Floater, type Game, type SaveData, type Tone } from "./game";
 import { ITEMS } from "./items";
 import { PAINT_PARTS } from "./paint";
-import { AIR, H, LAYERS, W } from "./world";
+import { AIR, H, LAYERS, SUPPORT, W } from "./world";
 
 const ICE: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
 /** Seconds between two updates from the host. */
@@ -48,6 +48,9 @@ const COMMANDS: Record<string, (a: unknown[]) => unknown[] | null> = {
   useItem: (a) => (isInt(a[0], 0, 29) ? [a[0]] : null),
   drop: (a) => (isInt(a[0], 0, 29) && (a[1] == null || isInt(a[1], 1, 1e6)) ? [a[0], a[1] ?? undefined] : null),
   moveSlot: (a) => (isInt(a[0], 0, 29) && isInt(a[1], 0, 29) ? [a[0], a[1]] : null),
+  towMate: () => [],
+  buyTowCable: () => [],
+  teleportBeacon: (a) => (isInt(a[0], 0, BEACONS - 1) ? [a[0]] : null),
 };
 
 export interface NetHooks {
@@ -282,7 +285,7 @@ export class Net {
     const g = this.game;
     const s = g.toSave();
     const shared = JSON.stringify({
-      money: s.money, levels: s.levels, clock: Math.floor(s.clock ?? 0), led: s.led, boost: s.boost, paints: s.paints,
+      money: s.money, levels: s.levels, clock: Math.floor(s.clock ?? 0), led: s.led, boost: s.boost, paints: s.paints, tow: s.tow, beacons: s.beacons,
       checkpoints: s.checkpoints, crates: s.crates, stats: { layers: g.stats.layers, deepest: g.stats.deepest },
     });
     const msg: Record<string, unknown> = {
@@ -332,7 +335,10 @@ export class Net {
         if (typeof m.clock === "number" && Number.isFinite(m.clock)) g.clock = m.clock;
         if (m.shared && typeof m.shared === "object") g.applyShared(m.shared as Partial<SaveData>);
         if (Array.isArray(m.tiles)) {
-          for (const i of m.tiles.slice(0, 2000)) if (isInt(i, 0, W * H - 1)) g.world.set(i % W, Math.floor(i / W), AIR);
+          // only digging (air) and support beams can change a tile
+          for (const t of m.tiles.slice(0, 2000)) {
+            if (Array.isArray(t) && isInt(t[0], 0, W * H - 1) && (t[1] === AIR || t[1] === SUPPORT)) g.world.set(t[0] % W, Math.floor(t[0] / W), t[1]);
+          }
         }
         if (Array.isArray(m.cracks)) {
           g.cracks.clear();

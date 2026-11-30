@@ -12,6 +12,16 @@ export const AIR = 0, DIRT = 1, CLAY = 2, STONE = 3, GRANITE = 4, BASALT = 5, BE
 export const ROCKS = [DIRT, CLAY, STONE, GRANITE, BASALT];
 export const ORES: ItemId[] = ["coal", "copper", "iron", "silver", "gold", "cobalt", "emerald", "amethyst", "sapphire", "ruby", "diamond"];
 export const oreTile = (id: ItemId) => ORE0 + ORES.indexOf(id);
+/**
+ * Hazards and building blocks, numbered after the ores:
+ * GAS looks like the rock around it and explodes when you drill it out;
+ * LAVA can't be drilled or driven through and burns a tank standing next to it;
+ * SUPPORT is a wooden support beam a player put down (it breaks easily and gives nothing).
+ */
+export const GAS = 20, LAVA = 21, SUPPORT = 22;
+export const isOre = (t: number) => t >= ORE0 && t < ORE0 + ORES.length;
+/** Where the hazards start, in rows below the surface: gas from 1000 m, lava from 4000 m (Basalt Deep). */
+export const HAZARDS = { gasFrom: 100, lavaFrom: 400 };
 
 const MATERIAL_ITEMS: (ItemId | null)[] = [null, "dirt", "clay", "stone", "granite", "basalt"];
 /** Seconds to break a block with the stock drill. */
@@ -44,17 +54,20 @@ export function layerOf(row: number): number {
 /** The base rock at a given row. */
 export const materialAt = (row: number) => LAYERS[layerOf(row)].mat;
 
+/** What a broken block gives: its rock, ore or gem (a gas pocket or support beam gives nothing). */
 export function itemOf(t: number): ItemId | null {
-  if (t >= ORE0) return ORES[t - ORE0] ?? null;
+  if (isOre(t)) return ORES[t - ORE0] ?? null;
   return MATERIAL_ITEMS[t] ?? null;
 }
 
 export function hardnessOf(t: number, row: number): number {
-  if (t >= ORE0) return MATERIAL_HARDNESS[materialAt(row)] + (ORE_HARDNESS[ORES[t - ORE0]] ?? 1);
+  if (isOre(t)) return MATERIAL_HARDNESS[materialAt(row)] + (ORE_HARDNESS[ORES[t - ORE0]] ?? 1);
+  if (t === GAS) return MATERIAL_HARDNESS[materialAt(row)];
+  if (t === SUPPORT) return 0.25;
   return MATERIAL_HARDNESS[t] ?? 1;
 }
 
-export const diggable = (t: number) => t !== AIR && t !== BEDROCK && t !== CONCRETE;
+export const diggable = (t: number) => t !== AIR && t !== BEDROCK && t !== CONCRETE && t !== LAVA;
 
 export type BuildingKey = "fuel" | "market" | "paint" | "garage";
 export interface Building { key: BuildingKey; name: string; c0: number; c1: number }
@@ -143,7 +156,45 @@ function generate(seed: number): Uint8Array {
       }
     }
   }
+  hazards(t, seed);
   return t;
+}
+
+/**
+ * Gas pockets and lava veins. They use their own random stream and come after everything else,
+ * so the caves and ores of a seed stay exactly where they were before hazards existed (saves
+ * only store what was dug out compared with the fresh mine).
+ */
+function hazards(t: Uint8Array, seed: number) {
+  const R = rng((seed ^ 0x5bd1e995) >>> 0);
+  const rock = (x: number, y: number) => y > SURF && y < H - 1 && x > 0 && x < W - 1 && ROCKS.includes(t[y * W + x]);
+  // gas: small pockets of 1-3 blocks hidden in the rock, more of them deeper down
+  const gasRows = DEPTH - HAZARDS.gasFrom;
+  for (let i = 0; i < Math.round((2.4 * gasRows * W) / 100 / 48); i++) {
+    let x = 1 + Math.floor(R() * (W - 2));
+    // deeper is likelier: square root spreads them towards the bottom
+    let y = SURF + HAZARDS.gasFrom + Math.floor(Math.sqrt(R()) * gasRows);
+    const size = 1 + Math.floor(R() * 3);
+    for (let s = 0; s < size; s++) {
+      if (rock(x, y)) t[y * W + x] = GAS;
+      if (R() < 0.5) x += R() < 0.5 ? 1 : -1;
+      else y += R() < 0.5 ? 1 : -1;
+    }
+  }
+  // lava: winding veins, mostly sideways, in Basalt Deep and The Abyss
+  const lavaRows = DEPTH - HAZARDS.lavaFrom;
+  for (let i = 0; i < Math.round((5 * lavaRows * W) / 100 / 48); i++) {
+    let x = 1 + Math.floor(R() * (W - 2));
+    let y = SURF + HAZARDS.lavaFrom + Math.floor(R() * lavaRows);
+    const len = 6 + Math.floor(R() * 10);
+    let dx = R() < 0.5 ? 1 : -1;
+    for (let s = 0; s < len; s++) {
+      if (rock(x, y)) t[y * W + x] = LAVA;
+      if (R() < 0.7) x = Math.max(1, Math.min(W - 2, x + dx));
+      else y += R() < 0.5 ? 1 : -1;
+      if (R() < 0.15) dx = -dx;
+    }
+  }
 }
 
 /** The freshly generated mine for a seed; kept for the last seed, so saving doesn't regenerate it every time. */
@@ -151,37 +202,48 @@ let fresh: { seed: number; tiles: Uint8Array } | null = null;
 const freshTiles = (seed: number) => (fresh?.seed === seed ? fresh.tiles : (fresh = { seed, tiles: generate(seed) }).tiles);
 
 /**
- * What you dug out, compared with the fresh mine from the same seed, as alternating run lengths
- * (untouched, dug, untouched, …) in varints. A save then holds a few KB instead of the whole mine.
+ * The tiles of a mine that match `hit`, as alternating run lengths (no, yes, no, …) in varints.
+ * A save then holds a few KB instead of the whole mine.
  */
-export function encodeDug(world: World): string {
+function encodeRuns(world: World, hit: (now: number, fresh: number) => boolean): string {
   const base = freshTiles(world.seed), out: number[] = [];
   const varint = (n: number) => {
     while (n > 127) { out.push((n & 127) | 128); n >>>= 7; }
     out.push(n);
   };
-  let dug = false, run = 0;
+  let on = false, run = 0;
   for (let i = 0; i < world.tiles.length; i++) {
-    const d = world.tiles[i] === AIR && base[i] !== AIR;
-    if (d === dug) run++;
-    else { varint(run); dug = d; run = 1; }
+    const d = hit(world.tiles[i], base[i]);
+    if (d === on) run++;
+    else { varint(run); on = d; run = 1; }
   }
   varint(run);
   return toBase64(Uint8Array.from(out));
 }
 
-/** Rebuilds a mine from its seed plus the dug-out tiles of a save. */
-export function decodeDug(seed: number, b64: string): World {
-  const world = new World(seed, freshTiles(seed).slice());
+/** Fills every tile in the "yes" runs of `b64` with `tile`. */
+function decodeRuns(world: World, b64: string, tile: number) {
   const bytes = fromBase64(b64);
-  let i = 0, pos = 0, dug = false;
+  let i = 0, pos = 0, on = false;
   while (i < bytes.length && pos < world.tiles.length) {
     let n = 0, shift = 0, b: number;
     do { b = bytes[i++]; n |= (b & 127) << shift; shift += 7; } while (b & 128 && i < bytes.length);
-    if (dug) world.tiles.fill(AIR, pos, Math.min(world.tiles.length, pos + n));
+    if (on) world.tiles.fill(tile, pos, Math.min(world.tiles.length, pos + n));
     pos += n;
-    dug = !dug;
+    on = !on;
   }
+}
+
+/** What you dug out, compared with the fresh mine from the same seed. */
+export const encodeDug = (world: World) => encodeRuns(world, (now, fresh) => now === AIR && fresh !== AIR);
+/** Support beams players put down (on open space or over lava). */
+export const encodePlaced = (world: World) => encodeRuns(world, (now, fresh) => now === SUPPORT && fresh !== SUPPORT);
+
+/** Rebuilds a mine from its seed plus the dug-out tiles (and placed beams) of a save. */
+export function decodeDug(seed: number, b64: string, placed?: string): World {
+  const world = new World(seed, freshTiles(seed).slice());
+  decodeRuns(world, b64, AIR);
+  if (placed) decodeRuns(world, placed, SUPPORT);
   return world;
 }
 

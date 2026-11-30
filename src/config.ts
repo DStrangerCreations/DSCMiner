@@ -17,7 +17,7 @@ const TIER_END = TIER_STEPS.map((_, t) => TIER_STEPS.slice(0, t + 1).reduce((a, 
 export const MAX_LEVEL = TIER_END[TIER_END.length - 1]; // 26 upgrades per part
 export const PRISMARINE = TIER_NAMES.indexOf("Prismarine");
 
-export type UpgradeKey = "drill" | "armor" | "tank" | "cargo";
+export type UpgradeKey = "drill" | "armor" | "tank" | "cargo" | "cooling";
 export type Levels = Record<UpgradeKey, number>;
 
 /** The material tier a level belongs to (0 = stock, 1-3 = copper, 4-6 = iron, … 22-26 = prismarine). */
@@ -45,6 +45,8 @@ export const armorWear = per([1, 0.78, 0.6, 0.46, 0.35, 0.27, 0.2, 0.2 / OBS, 0.
 export const tankLiters = (l: number) => Math.round(per([12, 18, 26, 36, 50, 68, 90, 90 * OBS, 90 * OBS * PRISM])(l));
 /** How many items the cargo hold carries. */
 export const cargoSlots = (l: number) => Math.round(per([25, 40, 55, 70, 85, 100, 120, 120 * OBS, 120 * OBS * PRISM])(l));
+/** Share of the heat (below 3000 m and next to lava) that still reaches the tank (less is better). */
+export const heatFactor = per([1, 0.8, 0.64, 0.5, 0.38, 0.28, 0.2, 0.2 / OBS, 0.2 / OBS / PRISM]);
 /** Prismarine's special bonus: once every part has at least one Prismarine upgrade, the tank drives 1.2× as fast. */
 export const PRISMARINE_SPEED = 1.2;
 /** How many of the four parts have reached Prismarine. */
@@ -66,6 +68,7 @@ export const UPGRADES: UpgradeDef[] = [
   { key: "armor", name: "Armor", blurb: "Your tank wears down slower underground.", mult: 1, stat: (l) => `${Math.round((1 - armorWear(l)) * 100)}% less wear` },
   { key: "tank", name: "Fuel Tank", blurb: "Stay down longer before you run dry.", mult: 0.8, stat: (l) => `${tankLiters(l)} L tank` },
   { key: "cargo", name: "Cargo Hold", blurb: "Carry more blocks, ore and gems.", mult: 0.9, stat: (l) => `${cargoSlots(l)} items` },
+  { key: "cooling", name: "Cooling", blurb: "Keeps the heat out below 3000 m and next to lava.", mult: 0.85, stat: (l) => `${Math.round((1 - heatFactor(l)) * 100)}% less heat` },
 ];
 
 /** Price of upgrade `level` (1-26): the tier price spread over its upgrades, a bit more for each step within the tier. */
@@ -92,8 +95,25 @@ export const METERS_PER_TILE = 10;
 export const BOOST = { price: 5000, duration: 5, cooldown: 30, speed: 2, fuel: 1.6 };
 /** LED light: see further and less dark underground. */
 export const LED = { price: 1000, light: 1.4, dark: 0.75 };
-/** Items for sale at the market; they go in your inventory and are used with a right-click. */
-export const TOOL_PRICE = { teleport: 250, repairkit: 150, jerrycan: 60 } as const;
+/**
+ * Items for sale at the market; they go in your inventory and are used with a right-click.
+ * Dynamite costs more the deeper you have been (see Game.toolPrice).
+ */
+export const TOOL_PRICE = { teleport: 250, repairkit: 150, jerrycan: 60, dynamite: 120, beacon: 400, support: 40 } as const;
+/** Dynamite: blows up the 3×3 blocks around the tank (their cargo is yours) and dents your own hull a little. */
+export const DYNAMITE = { perLayer: 60, selfDamage: 8 };
+/** Lift beacons: your own teleport points; the oldest goes when you place one more. */
+export const BEACONS = 3;
+/** Tow cable (market, once): pull a teammate who ran out of fuel up to the surface. Towing burns more fuel. */
+export const TOW_CABLE = { price: 800, fuel: 1.5 };
+/**
+ * Hazards. Heat: below `from` rows (3000 m) the tank takes `base` extra wear per second, growing `perLayer`×
+ * every 100 rows; lava burns `lava` per second while you stand next to it. Cooling reduces both.
+ * Gas: a pocket explodes when you drill it out: `first` damage, `more` for every other block of the
+ * pocket that goes off with it, at most `max` (armor softens it).
+ */
+export const HEAT = { from: 300, base: 0.35, perLayer: 1.5, lava: 8 };
+export const GAS_BLAST = { first: 25, more: 10, max: 45 };
 export const REPAIR_KIT_HULL = 50;
 export const JERRYCAN_FUEL = 0.25;
 

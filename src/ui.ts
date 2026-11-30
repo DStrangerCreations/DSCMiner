@@ -1,7 +1,7 @@
 // HUD and every screen: title, new game, pause menu, achievements, options, the four shops,
 // the inventory and the rescue screen. Plain DOM, re-rendered when something changes.
 import {
-  BOOST, FUEL, HULL, LED, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, prismarineParts, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
+  BOOST, FUEL, HULL, LED, TOW_CABLE, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, prismarineParts, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
   levelName, tierOf, upgradePrice, type UpgradeKey,
 } from "./config";
 import { ACHIEVEMENTS, type AchievementDef } from "./achievements";
@@ -15,7 +15,7 @@ import { PAINTS, PAINT_PARTS, type PaintPart } from "./paint";
 import { UI_SCALE, ZOOM, setLowGraphics, setUiScale, setZoom, settings } from "./settings";
 import { drawTank } from "./tank";
 import { itemIcon } from "./textures";
-import { DEPTH, LAYERS } from "./world";
+import { DEPTH, LAYERS, SURF } from "./world";
 import { esc, money, safeImageUrl } from "./util";
 import { byFocusKey, ensureFocus, focusKey, navigate } from "./nav";
 import type { Dir } from "./game";
@@ -27,9 +27,12 @@ export type SaveReason = "manual" | "cloud" | "shop" | "local";
 
 const $ = <T extends HTMLElement>(root: ParentNode, sel: string) => root.querySelector(sel) as T;
 const TOOL_INFO: Record<ToolId, string> = {
-  teleport: "Right-click → Use to jump straight to the market door.",
-  repairkit: "Right-click → Use for +50% hull, wherever you are.",
-  jerrycan: "Right-click → Use for +25% fuel. Also saves you when you run dry.",
+  teleport: "Jumps you straight to the market door, from anywhere.",
+  repairkit: "+50% hull, wherever you are.",
+  jerrycan: "+25% fuel. Also saves you when you run dry.",
+  dynamite: "Blows up the 3×3 blocks around you; what they hold goes in your cargo. Dents your hull a little. Dearer the deeper you've been.",
+  beacon: "Use it underground for your own teleport point (up to 3). Teleport there from the Teleports tab.",
+  support: "Puts a wooden beam in the open spot in front of you: seal off a tunnel or cover lava.",
 };
 
 /** What the co-op screen shows. */
@@ -95,6 +98,8 @@ export class UI {
   private player = 0;
   /** A controller was used last: show controller buttons and a focus ring. */
   private padMode = false;
+  /** The tab the market shows. */
+  private marketTab: "buy" | "sell" | "teleports" = "sell";
   /** The room code typed on the co-op screen. */
   private joinCode = "";
   /** A cloud save waiting for the player to choose between it and this device's save. */
@@ -111,6 +116,7 @@ export class UI {
         <div class="meter hull"><span class="lbl">Hull</span><div class="track"><i data-h="hullbar"></i></div><em data-h="hull"></em></div>
         <div class="line"><span class="lbl">Cargo</span><b data-h="cargo"></b><span class="layer" data-h="value"></span></div>
         <div class="boost" data-h="boost" hidden></div>
+        <div class="heat" data-h="heat" hidden></div>
       </div>
       <div class="hud hud2" hidden>
         <div class="p2head"><span class="p2tag">P2</span><b data-h="p2name"></b></div>
@@ -250,8 +256,14 @@ export class UI {
       return true;
     }
     if (a === "interact" && !this.kind) {
-      const b = this.game.as(player, () => this.game.building());
+      const g = this.game;
+      const b = g.as(player, () => g.building());
       if (b) this.open(b.key, undefined, player);
+      else if (g.players[player]?.stranded && g.players[player].towedBy === null) this.open("rescue", g.players[player].hull <= 0 ? "hull" : "fuel", player);
+      else {
+        const msg = g.as(player, () => g.towMate());
+        if (msg) this.toast(msg, msg.startsWith("Buy") ? "warn" : "good", g.players.length > 1 && !g.players.some((p) => p.remote) ? player : undefined);
+      }
       return true;
     }
     return this.kind !== null;
@@ -261,6 +273,9 @@ export class UI {
   open(kind: PanelKind, why?: "fuel" | "hull", player = this.game.me) {
     if (why) this.rescueWhy = why;
     this.player = Math.min(player, this.game.players.length - 1);
+    if (kind === "market" && this.kind !== "market") {
+      this.marketTab = this.game.as(this.player, () => this.game.counts().some(([id]) => ITEMS[id].kind !== "tool")) ? "sell" : "buy";
+    }
     this.kind = kind;
     this.capture = null;
     this.ctx = null;
@@ -396,6 +411,11 @@ export class UI {
     set("hullbar", `${Math.max(0, g.hull / HULL.max) * 100}%`, "width");
     set("cargo", `${g.carried} / ${g.cargoCap}`);
     set("value", g.carried ? `worth ${money(g.cargoValue())}` : "");
+    const heat = g.creative || !g.underground ? 0 : g.heatRate;
+    const heatEl = $(this.hud, `[data-h="heat"]`);
+    heatEl.hidden = heat <= 0;
+    if (heat > 0) set("heat", g.nextToLava ? `🔥 Lava! −${heat.toFixed(1)}% hull/s` : `🌡 Heat −${heat.toFixed(2)}% hull/s`);
+    heatEl.classList.toggle("lava", heat > 0 && g.nextToLava);
     const boost = $(this.hud, `[data-h="boost"]`);
     boost.hidden = !g.boostOwned;
     if (g.boostOwned) {
@@ -543,9 +563,9 @@ export class UI {
           `<i class="pip${from + s < lvl ? " on" : ""}" style="--c:${TIER_COLORS[t]}"></i>`).join("")}</span>`;
       }).join("");
       const bonus = tierOf(lvl + 1) >= PRISMARINE || tierOf(lvl) >= PRISMARINE
-        ? `<div class="bonus">${prism === 4
+        ? `<div class="bonus">${prism === UPGRADES.length
             ? `Prismarine bonus active: your tank drives ${PRISMARINE_SPEED}× as fast.`
-            : `Prismarine bonus: ${PRISMARINE_SPEED}× driving speed once all four parts are Prismarine (${prism}/4).`}</div>` : "";
+            : `Prismarine bonus: ${PRISMARINE_SPEED}× driving speed once all ${UPGRADES.length} parts are Prismarine (${prism}/${UPGRADES.length}).`}</div>` : "";
       const next = levelName(lvl + 1);
       const button = maxed
         ? `<button disabled>Maxed out</button>`
@@ -593,35 +613,63 @@ export class UI {
 
   private market(): string {
     const g = this.game;
-    const counts = g.counts().filter(([id]) => ITEMS[id].kind !== "tool");
-    const total = g.cargoValue();
-    const sell = counts.length
-      ? `<table class="items"><tbody>${counts.map(([id, n]) => {
-          const def = ITEMS[id];
-          return `<tr><td><i class="icon" style="background-image:url(${itemIcon(id)})"></i></td>
-            <td class="name ${def.kind}">${def.name}</td><td class="num">× ${n}</td><td class="num dim">${money(def.value)} each</td>
-            <td class="acts"><button data-act="sell" data-id="${id}">Sell · ${money(n * def.value)}</button></td></tr>`;
-        }).join("")}</tbody></table>
-        <div class="foot"><button class="primary" data-act="sellall" ${total ? "" : "disabled"}>Sell everything · ${money(total)}</button></div>`
-      : `<p class="empty">Nothing to sell. Go dig something up!</p>`;
-    const full = g.carried >= g.cargoCap;
-    const tools = (Object.keys(TOOL_PRICE) as ToolId[]).map((id) => `<div class="buyrow">
-        <i class="icon" style="background-image:url(${itemIcon(id)})"></i>
-        <div><b>${ITEMS[id].name}</b><small>${TOOL_INFO[id]} You have ${g.count(id)}.</small></div>
-        <button data-act="tool" data-id="${id}" ${g.money < TOOL_PRICE[id] || full ? "disabled" : ""}>${full ? "Cargo full" : money(TOOL_PRICE[id])}</button></div>`).join("");
-    const led = `<div class="buyrow"><i class="icon led"></i>
-        <div><b>LED Light</b><small>A brighter headlight: you see further and it's less dark underground.</small></div>
-        ${g.led ? `<button disabled>Installed</button>` : `<button data-act="led" ${g.money < LED.price ? "disabled" : ""}>${money(LED.price)}</button>`}</div>`;
-    const tps = LAYERS.slice(1).map((l, i) => {
-      const layer = i + 1, known = !!g.checkpoints[layer], fee = g.teleportFee(layer);
-      return `<div class="buyrow tp${known ? "" : " locked"}"><i class="icon tpi">${l.from * METERS_PER_TILE}</i>
-        <div><b>${known ? l.name : "???"}</b><small>${known ? `Back to the spot where you first reached ${l.from * METERS_PER_TILE} m.` : `Reach ${l.from * METERS_PER_TILE} m once to unlock.`}</small></div>
-        <button data-act="tp" data-layer="${layer}" ${!known || g.money < fee ? "disabled" : ""}>${known ? money(fee) : "Locked"}</button></div>`;
-    }).join("");
-    return `<div class="market">
-        <section><h3 class="sub">Sell</h3><p class="lead">Rock for a few coins, ore and gems for real money.</p>${sell}</section>
-        <section><h3 class="sub">Buy</h3>${tools}${led}<h3 class="sub">Teleports</h3>${tps}</section>
-      </div>`;
+    const tab = this.marketTab;
+    const tabs = (["buy", "sell", "teleports"] as const).map((t) =>
+      `<button class="tab${t === tab ? " on" : ""}" data-act="mtab" data-tab="${t}">${t === "buy" ? "Buy" : t === "sell" ? "Sell" : "Teleports"}</button>`).join("");
+    let body = "";
+    if (tab === "sell") {
+      const counts = g.counts().filter(([id]) => ITEMS[id].kind !== "tool");
+      const total = g.cargoValue();
+      body = counts.length
+        ? `<p class="lead">Rock for a few coins, ore and gems for real money.</p>
+          <table class="items"><tbody>${counts.map(([id, n]) => {
+            const def = ITEMS[id];
+            return `<tr><td><i class="icon" style="background-image:url(${itemIcon(id)})"></i></td>
+              <td class="name ${def.kind}">${def.name}</td><td class="num">× ${n}</td><td class="num dim">${money(def.value)} each</td>
+              <td class="acts"><button data-act="sell" data-id="${id}">Sell · ${money(n * def.value)}</button></td></tr>`;
+          }).join("")}</tbody></table>
+          <div class="foot"><button class="primary" data-act="sellall" ${total ? "" : "disabled"}>Sell everything · ${money(total)}</button></div>`
+        : `<p class="empty">Nothing to sell. Go dig something up!</p>`;
+    } else if (tab === "buy") {
+      const full = g.carried >= g.cargoCap;
+      const row = (icon: string, name: string, info: string, button: string, have = "") =>
+        `<div class="buyrow">${icon}<div><b>${name}${have}</b><small>${info}</small></div>${button}</div>`;
+      const tools = (Object.keys(TOOL_PRICE) as ToolId[]).map((id) => {
+        const n = g.count(id), price = g.toolPrice(id);
+        return row(`<i class="icon" style="background-image:url(${itemIcon(id)})"></i>`, ITEMS[id].name, TOOL_INFO[id],
+          `<button data-act="tool" data-id="${id}" ${g.money < price || full ? "disabled" : ""}>${full ? "Cargo full" : money(price)}</button>`,
+          n ? ` <span class="have">× ${n}</span>` : "");
+      }).join("");
+      const gear = row(`<i class="icon led"></i>`, "LED Light", "A brighter headlight: you see further and it's less dark underground.",
+        g.led ? `<button disabled>Installed</button>` : `<button data-act="led" ${g.money < LED.price ? "disabled" : ""}>${money(LED.price)}</button>`)
+        + row(`<i class="icon towi">⛓</i>`, "Tow Cable", "Co-op: stand next to a teammate who ran out of fuel and press Use to pull them up to the surface. Towing burns more fuel.",
+          g.towCable ? `<button disabled>Owned</button>` : `<button data-act="towcable" ${g.money < TOW_CABLE.price ? "disabled" : ""}>${money(TOW_CABLE.price)}</button>`);
+      body = `<h3 class="sub">Items</h3>${full ? `<p class="hint">Your cargo hold is full: sell something first.</p>` : ""}${tools}<h3 class="sub">Equipment</h3>${gear}`;
+    } else {
+      const known = LAYERS.map((l, i) => ({ l, i })).filter(({ i }) => i > 0 && g.checkpoints[i]);
+      const left = LAYERS.length - 1 - known.length;
+      const layers = known.map(({ l, i }) => {
+        const fee = g.teleportFee(i);
+        return `<div class="buyrow tp"><i class="icon tpi">${l.from * METERS_PER_TILE}</i>
+          <div><b>${l.name}</b><small>Back to the spot where you first reached ${l.from * METERS_PER_TILE} m.</small></div>
+          <button data-act="tp" data-layer="${i}" ${g.money < fee ? "disabled" : ""}>${money(fee)}</button></div>`;
+      }).join("");
+      const beacons = g.beacons.map(([, r], i) => `<div class="buyrow tp"><i class="icon tpi beacon">${(r - SURF) * METERS_PER_TILE}</i>
+          <div><b>Lift beacon ${i + 1}</b><small>Your own beacon at ${(r - SURF) * METERS_PER_TILE} m.</small></div>
+          <button data-act="tpb" data-i="${i}" ${g.money < g.beaconFee(i) ? "disabled" : ""}>${money(g.beaconFee(i))}</button></div>`).join("");
+      body = `<h3 class="sub">Layers</h3>${layers || `<p class="hint">Reach 500 m to unlock your first teleport.</p>`}
+        ${left && known.length ? `<p class="hint">${left} more layer${left > 1 ? "s" : ""} to discover.</p>` : ""}
+        <h3 class="sub">Lift beacons</h3>${beacons || `<p class="hint">Buy a Lift Beacon and use it underground to make your own teleport point.</p>`}`;
+    }
+    return `<nav class="tabs" role="tablist">${tabs}</nav><div class="market">${body}</div>`;
+  }
+
+  /** LB / RB on a controller: the previous or next tab of the market. */
+  padShoulder(step: number) {
+    if (this.kind !== "market") return;
+    const order = ["buy", "sell", "teleports"] as const;
+    this.marketTab = order[(order.indexOf(this.marketTab) + step + order.length) % order.length];
+    this.render();
   }
 
   private fuel(): string {
@@ -680,7 +728,9 @@ export class UI {
     const cans = g.count("jerrycan");
     return `<p class="lead">The fuel drums are empty and the tank won't move.${cans ? " You still have a jerrycan!" : ""} A tow truck can pull you back to the garage; your cargo stays behind in a crate.</p>
       <div class="foot">${cans ? `<button class="primary" data-act="usecan">Use a jerrycan (${cans})</button>` : ""}
-        <button class="${cans ? "" : "primary "}danger" data-act="tow">Call the tow truck · ${money(g.towFee())}</button></div>`;
+        <button class="${cans ? "" : "primary "}danger" data-act="tow">Call the tow truck · ${money(g.towFee())}</button>
+        ${g.players.length > 1 ? `<button data-act="waittow">${g.towCable ? "Wait for a tow from your teammate" : "Wait for your teammate"}</button>` : ""}</div>
+      ${g.players.length > 1 ? `<p class="hint">${g.towCable ? "Your teammate can pull you up with the tow cable: they stand next to you and press Use." : "With a tow cable from the Market your teammate can pull you up."} Press Use to open this screen again.</p>` : ""}`;
   }
 
   private menu(): string {
@@ -1015,6 +1065,17 @@ export class UI {
       case "sell": if (id) { this.toast(`Sold for ${money(g.sell(id))}`, "good"); this.save("shop"); } break;
       case "sellall": this.toast(`Sold everything for ${money(g.sell())}`, "good"); this.save("shop"); break;
       case "tool": if (g.buyTool(btn.dataset.id as ToolId)) { this.toast(`Bought a ${ITEMS[btn.dataset.id as ItemId].name}`, "good"); this.save("shop"); } break;
+      case "mtab": this.marketTab = btn.dataset.tab as "buy" | "sell" | "teleports"; break;
+      case "towcable": if (g.buyTowCable()) { this.toast("Tow cable bought: pull a stranded teammate up with Use.", "good"); this.save("shop"); } break;
+      case "tpb":
+        if (g.teleportBeacon(Number(btn.dataset.i))) {
+          this.close();
+          this.toast("Teleported to your lift beacon", "good");
+          this.save("shop");
+          return;
+        }
+        break;
+      case "waittow": this.close(); return;
       case "led": if (g.buyLed()) { this.toast("LED light installed: much brighter down there!", "good"); this.save("shop"); } break;
       case "tp":
         if (g.teleportTo(Number(btn.dataset.layer))) {

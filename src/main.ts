@@ -238,6 +238,7 @@ const padHandlers = {
       if (b === PAD.A) ui.padAccept();
       else if (b === PAD.B || b === PAD.START) ui.padBack(tank);
       else if ((b === PAD.X || b === PAD.BACK) && ui.openKind === "inventory") ui.close();
+      else if (b === PAD.LB || b === PAD.RB) ui.padShoulder(b === PAD.LB ? -1 : 1);
       return;
     }
     if (b === PAD.A) ui.handleKey(keys.interact, false, tank);

@@ -2,6 +2,7 @@
 // the front, and a turret. On the surface it is seen from the side, underground from above.
 // Every upgrade changes its own part (shape and colour per material tier):
 //   drill → drill + turret    armor → hull, skirts and plates    tank → fuel drums    cargo → hopper on the back
+//   cooling → the radiator on the hull side and the engine grille on the back deck
 // A paint job from the paint shop overrides the colour of a part, but not its shape.
 import { TIER_COLORS, tierOf } from "./config";
 import type { Paintjob, PaintPart } from "./paint";
@@ -12,6 +13,7 @@ export interface TankLook {
   armor: number;
   tank: number;
   cargo: number;
+  cooling?: number;
   angle: number; // 0 = facing right, π/2 = down, π = left, -π/2 = up
   /** Seen from above (underground) instead of from the side. Left out: decided by the angle. */
   top?: boolean;
@@ -29,7 +31,7 @@ const STOCK: Record<PaintPart, string> = {
 };
 let paint: Paintjob = {};
 /** The real tier of each upgrade. Shapes stop growing at Cobalt (tier 6); Obsidian and Prismarine only change the colour. */
-let real = { drill: 0, armor: 0, tank: 0, cargo: 0 };
+let real = { drill: 0, armor: 0, tank: 0, cargo: 0, cooling: 0 };
 const SHAPE_MAX = 6;
 const UPGRADE_OF: Record<PaintPart, keyof typeof real> = { hull: "armor", turret: "drill", drill: "drill", tracks: "armor", drums: "tank", hopper: "cargo" };
 /** The colour of an upgrade tier, from the real (not the shape) tier of that upgrade. */
@@ -41,7 +43,7 @@ const colorOf = (part: PaintPart, tier: number) => paint[part] ?? (tier === 0 ? 
 /** Draws the tank centred on (cx, cy); `u` is one tile in pixels. The body fits in one tile. */
 export function drawTank(g: CanvasRenderingContext2D, cx: number, cy: number, u: number, L: TankLook) {
   paint = L.paint ?? {};
-  real = { drill: tierOf(L.drill), armor: tierOf(L.armor), tank: tierOf(L.tank), cargo: tierOf(L.cargo) };
+  real = { drill: tierOf(L.drill), armor: tierOf(L.armor), tank: tierOf(L.tank), cargo: tierOf(L.cargo), cooling: tierOf(L.cooling ?? 0) };
   const shape = (t: number) => Math.min(SHAPE_MAX, t);
   const T = { drill: shape(real.drill), armor: shape(real.armor), tank: shape(real.tank), cargo: shape(real.cargo) };
   // the body is drawn a bit smaller than a tile, the drill a bit bigger, so the drill stands out
@@ -64,6 +66,7 @@ export function drawTank(g: CanvasRenderingContext2D, cx: number, cy: number, u:
     drums(g, T.tank, L.fuel);
     tracks(g, L.track, T.armor);
     hull(g, T.armor);
+    radiator(g, Math.min(SHAPE_MAX, real.cooling));
     hopper(g, T.cargo, L.fill, L.fillColors);
     turret(g, T.drill);
   }
@@ -299,6 +302,24 @@ function hull(g: CanvasRenderingContext2D, tier: number) {
   }
 }
 
+/** The radiator on the side of the hull: more fins and a frame as the cooling gets better. */
+function radiator(g: CanvasRenderingContext2D, tier: number) {
+  const col = tier === 0 ? "#3a3d46" : tierColor("cooling");
+  const x = -0.265, y = 0.025, w = 0.1 + tier * 0.006, h = 0.085;
+  g.fillStyle = "#1b1d23";
+  g.fillRect(x, y, w, h);
+  const fins = 3 + tier;
+  for (let i = 0; i < fins; i++) {
+    g.fillStyle = shade(col, i % 2 ? -0.2 : 0.15);
+    g.fillRect(x + 0.008 + (i * (w - 0.016)) / fins, y + 0.008, (w - 0.016) / fins * 0.6, h - 0.016);
+  }
+  if (tier >= 3) {
+    g.strokeStyle = shade(col, 0.35);
+    g.lineWidth = 0.01;
+    g.strokeRect(x, y, w, h);
+  }
+}
+
 function hopper(g: CanvasRenderingContext2D, tier: number, fill: number, colors: string[]) {
   const h = 0.09 + tier * 0.02, x0 = -0.41, x1 = -0.1 + tier * 0.008, yb = -0.05, top = yb - h;
   const col = paint.hopper ?? (tier === 0 ? STOCK.hopper : shade(tierColor("cargo"), -0.2));
@@ -471,11 +492,13 @@ function topView(g: CanvasRenderingContext2D, T: { drill: number; armor: number;
     g.lineWidth = 0.012;
     g.strokeRect(-0.42, -0.27, 0.7, 0.54);
   }
-  // engine deck at the back: a louvred grille between two exhaust pipes
+  // engine deck at the back: a louvred grille between two exhaust pipes, in the colour of the cooling
+  const cool = Math.min(SHAPE_MAX, real.cooling), cc = cool === 0 ? shade(ac, -0.15) : tierColor("cooling");
   g.fillStyle = shade(ac, -0.5);
   g.fillRect(-0.42, -0.12, 0.13, 0.24);
-  g.fillStyle = shade(ac, -0.15);
-  for (let k = 0; k < 5; k++) g.fillRect(-0.415, -0.11 + k * 0.047, 0.12, 0.018);
+  g.fillStyle = cc;
+  const louvres = 5 + Math.floor(cool / 2);
+  for (let k = 0; k < louvres; k++) g.fillRect(-0.415, -0.11 + (k * 0.22) / louvres, 0.12, 0.016);
   g.fillStyle = "#2a2d35";
   rivet(g, -0.44, -0.15, 0.022, "#2a2d35");
   rivet(g, -0.44, 0.15, 0.022, "#2a2d35");
