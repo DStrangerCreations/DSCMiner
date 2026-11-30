@@ -1,7 +1,7 @@
 // HUD and every screen: title, new game, pause menu, achievements, options, the four shops,
 // the inventory and the rescue screen. Plain DOM, re-rendered when something changes.
 import {
-  BOOST, FUEL, HULL, LED, TOW_CABLE, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, prismarineParts, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
+  BOOST, FUEL, HULL, LED, OVERDRIVE, SCANNER, SKILL_INFO, SKILL_SLOTS, TOW_CABLE, type SkillId, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, prismarineParts, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
   levelName, tierOf, upgradePrice, type UpgradeKey,
 } from "./config";
 import { ACHIEVEMENTS, type AchievementDef } from "./achievements";
@@ -339,13 +339,15 @@ export class UI {
 
   private refreshHint() {
     if (this.padMode) {
-      const boost = this.game.boostOwned ? ` · ${PAD_KEY.y} boost` : "";
+      const sk = this.game.players[this.game.me].skills;
+      const boost = sk.map((id, i) => (id ? ` · <kbd class="pb">${i ? "RB" : "LB"}</kbd> ${SKILL_INFO[id].short.toLowerCase()}` : "")).join("");
       this.hint.innerHTML = `Stick drive &amp; drill · ${PAD_KEY.a} use · ${PAD_KEY.x} inventory${boost} · ${PAD_KEY.start} menu`;
       this.last.delete("prompt");
       return;
     }
     const k = (a: Action) => `<kbd>${esc(keyLabel(keys[a]))}</kbd>`;
-    const boost = this.game.boostOwned ? ` · ${k("boost")} boost` : "";
+    const sk = this.game.players[this.game.me].skills;
+    const boost = sk.map((id, i) => (id ? ` · ${k(i ? "skill2" : "skill1")} ${SKILL_INFO[id].short.toLowerCase()}` : "")).join("");
     this.hint.innerHTML = `${k("up")}${k("left")}${k("down")}${k("right")} drive &amp; drill · ${k("inventory")} inventory · ${k("interact")} use${boost} · <kbd>Esc</kbd> menu`;
     this.last.delete("prompt");
   }
@@ -419,15 +421,24 @@ export class UI {
     if (heat > 0) set("heat", g.nextToLava ? `🔥 Lava! −${heat.toFixed(1)}% hull/s` : `🌡 Heat −${heat.toFixed(2)}% hull/s`);
     heatEl.classList.toggle("lava", heat > 0 && g.nextToLava);
     const boost = $(this.hud, `[data-h="boost"]`);
-    boost.hidden = !g.boostOwned;
-    if (g.boostOwned) {
-      set("boost", g.boostTime > 0 ? `🔥 Boost ${g.boostTime.toFixed(1)}s` : g.boostCooldown > 0 ? `Boost in ${Math.ceil(g.boostCooldown)}s` : `Boost ready · ${keyLabel(keys.boost)}`);
-      boost.classList.toggle("ready", g.boostTime <= 0 && g.boostCooldown <= 0);
+    const owned = g.skills.some(Boolean);
+    boost.hidden = !owned;
+    if (owned) {
+      const timers = (id: SkillId): [number, number] =>
+        id === "boost" ? [g.boostTime, g.boostCooldown] : id === "scanner" ? [g.scanTime, g.scanCooldown] : [g.overTime, g.overCooldown];
+      const key = (i: number) => (this.padMode ? (i ? "RB" : "LB") : keyLabel(i ? keys.skill2 : keys.skill1));
+      set("boost", g.skills.map((id, i) => {
+        if (!id) return "";
+        const [time, cool] = timers(id), name = `${SKILL_INFO[id].icon} ${SKILL_INFO[id].short}`;
+        return time > 0 ? `${name} ${time.toFixed(1)}s` : cool > 0 ? `${name} in ${Math.ceil(cool)}s` : `${name} ready · ${key(i)}`;
+      }).filter(Boolean).join("\n"));
+      boost.classList.toggle("ready", g.skills.some((id) => id && timers(id)[1] <= 0));
     }
     this.hud.classList.toggle("low-fuel", g.fuel < g.tank * 0.2 && !g.creative);
     this.hud.classList.toggle("low-hull", g.hull < 30 && !g.creative);
-    if (this.last.get("boostOwned") !== String(g.boostOwned)) {
-      this.last.set("boostOwned", String(g.boostOwned));
+    const skillSet = g.skills.join(",");
+    if (this.last.get("boostOwned") !== skillSet) {
+      this.last.set("boostOwned", skillSet);
       this.refreshHint();
     }
 
@@ -588,11 +599,25 @@ export class UI {
         <button class="primary" data-act="repair" ${cost === 0 || g.money <= 0 ? "disabled" : ""}>
           ${cost === 0 ? "Fully repaired" : g.money >= cost ? `Repair · ${money(cost)}` : `Repair what you can afford · ${money(g.money)}`}</button>
       </div>`;
-    const skills = `<div class="card skill">
-        <div class="card-top"><h3>Turbo Boost</h3><span class="tier" style="--c:#ff8a1e">${g.boostOwned ? "Owned" : "Skill"}</span></div>
-        <p>Press <kbd>${esc(keyLabel(keys.boost))}</kbd> (or ${PAD_KEY.y}) to drive twice as fast for ${BOOST.duration} s, once every ${BOOST.cooldown} s. Uses ${BOOST.fuel}× fuel while it burns.</p>
-        ${g.boostOwned ? `<button disabled>Owned</button>` : `<button class="buy" data-act="boost" ${g.money < BOOST.price ? "disabled" : ""}>Buy skill<span>${money(BOOST.price)}</span></button>`}
+    // every skill: what it does, buy it once, then put it in slot 1 or 2
+    const keyOf = (i: number) => `<kbd>${esc(keyLabel(i ? keys.skill2 : keys.skill1))}</kbd>/<kbd class="pb">${i ? "RB" : "LB"}</kbd>`;
+    const skillCard = (id: SkillId, color: string, price: number, buyAct: string, text: string) => {
+      const owned = g.ownsSkill(id), slot = g.skills.indexOf(id);
+      const slots = Array.from({ length: SKILL_SLOTS }, (_, i) =>
+        `<button class="slotbtn${slot === i ? " on" : ""}" data-act="equip" data-slot="${i}" data-skill="${id}">Slot ${i + 1}</button>`).join("");
+      return `<div class="card skill">
+        <div class="card-top"><h3>${SKILL_INFO[id].name}</h3><span class="tier" style="--c:${color}">${slot >= 0 ? `Slot ${slot + 1}` : owned ? "Owned" : "Skill"}</span></div>
+        <p>${text}</p>
+        ${owned ? `<div class="slotrow">${slots}</div>` : `<button class="buy" data-act="${buyAct}" ${g.money < price ? "disabled" : ""}>Buy skill<span>${money(price)}</span></button>`}
       </div>`;
+    };
+    const slotLine = `<div class="card slots-now"><h3>Your skill slots</h3>${g.skills.map((id, i) =>
+      `<div class="slotnow"><b>Slot ${i + 1}</b> ${keyOf(i)} <span>${id ? `${SKILL_INFO[id].icon} ${SKILL_INFO[id].name}` : "empty"}</span></div>`).join("")}
+      <p class="hint">You can have two skills ready at a time. Pick Slot 1 or 2 on a skill you own to swap.</p></div>`;
+    const skills = slotLine
+      + skillCard("boost", "#ff8a1e", BOOST.price, "boost", `Drive twice as fast for ${BOOST.duration} s, once every ${BOOST.cooldown} s. Uses ${BOOST.fuel}× fuel while it burns.`)
+      + skillCard("scanner", "#3fd6c4", SCANNER.price, "buyscan", `A sonar pulse: for ${SCANNER.duration} s you see ores, gems, gas pockets and lava up to ${SCANNER.radius} tiles away, even in the dark. Once every ${SCANNER.cooldown} s.`)
+      + skillCard("overdrive", "#ffd21f", OVERDRIVE.price, "buyover", `Your drill runs ${OVERDRIVE.power}× as fast for ${OVERDRIVE.duration} s, once every ${OVERDRIVE.cooldown} s. Drilling burns ${OVERDRIVE.fuel}× fuel while it's on.`);
     const tab = this.garageTab;
     const tabs = (["upgrades", "skills"] as const).map((t) =>
       `<button class="tab${t === tab ? " on" : ""}" data-act="gtab" data-tab="${t}">${t === "upgrades" ? "Upgrades" : "Skills"}</button>`).join("");
@@ -783,7 +808,7 @@ export class UI {
         <tr><td>Drive &amp; drill</td><td class="dim">Left stick or d-pad</td></tr>
         <tr><td>Use</td><td>${PAD_KEY.a}</td></tr>
         <tr><td>Open inventory</td><td>${PAD_KEY.x} <span class="dim">or View</span></td></tr>
-        <tr><td>Turbo boost</td><td>${PAD_KEY.y} <span class="dim">or LB / RB</span></td></tr>
+        <tr><td>Skill slot 1 · 2</td><td><kbd class="pb">LB</kbd> · <kbd class="pb">RB</kbd></td></tr>
         <tr><td>Menu</td><td>${PAD_KEY.start}</td></tr>
         <tr><td>In menus</td><td class="dim">D-pad moves · ${PAD_KEY.a} selects · ${PAD_KEY.b} back</td></tr>
       </tbody></table>
@@ -1067,6 +1092,16 @@ export class UI {
         }
         break;
       }
+      case "equip": {
+        const slot = Number(btn.dataset.slot), id = btn.dataset.skill as SkillId;
+        // pressing the slot a skill is already in takes it out
+        g.equipSkill(slot, g.skills[slot] === id ? null : id);
+        this.refreshHint();
+        this.save("local");
+        break;
+      }
+      case "buyscan": if (g.buyScanner()) { this.toast("Scanner unlocked!", "good"); this.refreshHint(); this.save("shop"); } break;
+      case "buyover": if (g.buyOverdrive()) { this.toast("Overdrive Drill unlocked!", "good"); this.refreshHint(); this.save("shop"); } break;
       case "boost": if (g.buyBoost()) { this.toast("Turbo Boost unlocked!", "good"); this.refreshHint(); this.save("shop"); } break;
       case "repair": g.repair(); this.toast("Tank repaired", "good"); this.save("shop"); break;
       case "refuel": g.refuel(); this.toast("Tank filled", "good"); this.save("shop"); break;

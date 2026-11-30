@@ -1,5 +1,5 @@
 // On-screen controls for phones and tablets: a direction pad on the left, E above Bag on the right
-// with Boost next to Bag, and Menu in the top-right corner.
+// with the two skill slots next to them, and Menu in the top-right corner.
 // They only appear on touch screens; a keyboard keeps working next to them.
 import type { Dir } from "./game";
 
@@ -8,12 +8,16 @@ export interface TouchHooks {
   release: (d: Dir) => void;
   inventory: () => void;
   use: () => void;
-  boost: () => void;
+  skill1: () => void;
+  skill2: () => void;
   menu: () => void;
 }
 
-export function setupTouch(root: HTMLElement, hooks: TouchHooks) {
-  if (!matchMedia("(pointer: coarse)").matches) return;
+/** Shows the names of the skills in the two slots on their buttons. */
+export interface Touch { label: (names: string[]) => void }
+
+export function setupTouch(root: HTMLElement, hooks: TouchHooks): Touch | null {
+  if (!matchMedia("(pointer: coarse)").matches) return null;
   const el = document.createElement("div");
   el.className = "touch";
   el.innerHTML = `
@@ -25,9 +29,10 @@ export function setupTouch(root: HTMLElement, hooks: TouchHooks) {
     </div>
     <button class="t-menu" data-a="menu">Menu</button>
     <div class="t-acts">
-      <button data-a="use" style="grid-area: 1 / 2">E</button>
-      <button data-a="boost" style="grid-area: 2 / 1">Boost</button>
-      <button data-a="inventory" style="grid-area: 2 / 2">Bag</button>
+      <button data-a="use" style="grid-area: 1 / 3">E</button>
+      <button data-a="skill2" style="grid-area: 1 / 2">—</button>
+      <button data-a="skill1" style="grid-area: 2 / 2">—</button>
+      <button data-a="inventory" style="grid-area: 2 / 3">Bag</button>
     </div>`;
   root.append(el);
   el.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -50,7 +55,17 @@ export function setupTouch(root: HTMLElement, hooks: TouchHooks) {
   for (const b of el.querySelectorAll<HTMLButtonElement>("[data-a]")) {
     b.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      hooks[b.dataset.a as "menu" | "inventory" | "use" | "boost"]();
+      hooks[b.dataset.a as "menu" | "inventory" | "use" | "skill1" | "skill2"]();
     });
   }
+  let shown = "";
+  return {
+    label: (names) => {
+      const key = names.join("|");
+      if (key === shown) return;
+      shown = key;
+      el.querySelector("[data-a=skill1]")!.textContent = names[0] ?? "—";
+      el.querySelector("[data-a=skill2]")!.textContent = names[1] ?? "—";
+    },
+  };
 }

@@ -212,7 +212,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .hud .brand i { font-style: normal; color: var(--blue); text-shadow: 0 2px 0 var(--yellow); }
 .hud .mode { margin-left: 8px; padding: 1px 7px; border-radius: 999px; font: 700 11px system-ui; background: #a560e8; color: #fff; vertical-align: 2px; }
 .hud .mode:empty { display: none; }
-.hud .boost { margin-top: 2px; padding: 4px 8px; border-radius: 8px; font-size: 12px; font-weight: 700; color: var(--dim); background: #262c40; text-align: center; }
+.hud .boost { margin-top: 2px; padding: 4px 8px; border-radius: 8px; font-size: 12px; font-weight: 700; color: var(--dim); background: #262c40; text-align: left; white-space: pre-line; line-height: 1.5; }
 .hud .boost.ready { color: #ffb02e; background: #3a2a14; }
 .hud .boost[hidden] { display: none; }
 
@@ -361,9 +361,10 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .t-pad [data-d="right"] { grid-area: 2 / 3; }
 .t-pad [data-d="down"] { grid-area: 3 / 2; }
 .t-acts { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
-  display: grid; grid-template-columns: repeat(2, 76px); gap: 8px; }
+  display: grid; grid-template-columns: repeat(3, 70px); gap: 8px; }
+.t-acts [data-a^="skill"] { color: #ffb02e; font-size: 13px; }
 .t-acts button { height: 56px; border-radius: 14px; font-weight: 800; padding: 0; }
-.t-acts [data-a="boost"] { color: #ffb02e; }
+
 .t-acts [data-a="use"] { font-size: 20px; }
 .t-menu { position: fixed; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top));
   height: 44px; padding: 0 16px; border-radius: 12px; font-weight: 800; }
@@ -423,3 +424,11 @@ kbd.py { background: #e8a700; color: #1a1300; }
 .hud .heat.lava { color: #ff5a3c; animation: blink .6s ease-in-out infinite; }
 .icon.towi { display: grid; place-items: center; font-size: 22px; background: #2a2f3a; }
 .icon.tpi.beacon { background: #5a3d10; color: #ffd36b; }
+
+/* garage skills: two slots, swap a skill into slot 1 or 2 */
+.slotrow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.slotbtn { font-weight: 800; }
+.cards .card .slotbtn.on { background: var(--blue); color: #fff; border-color: var(--blue); }
+.cards .card.slots-now { grid-column: 1 / -1; }
+.slotnow { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.slotnow span { margin-left: auto; font-weight: 700; }

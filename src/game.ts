@@ -1,7 +1,7 @@
 // Game state and rules: driving, digging, fuel, wear, cargo, the shops, time of day and achievements.
 // The tank moves one tile at a time in four directions and turns to face where it goes.
 import {
-  BEACONS, BOOST, CRACK_HEAL, DAY, DYNAMITE, FUEL, GAS_BLAST, HEAT, HULL, JERRYCAN_FUEL, LED, MAX_LEVEL, PHYS, REPAIR_KIT_HULL,
+  BEACONS, BOOST, CRACK_HEAL, OVERDRIVE, SCANNER, SKILL_IDS, SKILL_SLOTS, type SkillId, DAY, DYNAMITE, FUEL, GAS_BLAST, HEAT, HULL, JERRYCAN_FUEL, LED, MAX_LEVEL, PHYS, REPAIR_KIT_HULL,
   START_MONEY, STEPS, TOOL_PRICE, TOW_CABLE, UPGRADES, armorWear, cargoSlots, drillPower, enginePower, heatFactor, speedBonus, tankLiters,
   upgradePrice, type Levels, type UpgradeKey,
 } from "./config";
@@ -39,10 +39,12 @@ export interface SaveData {
   world?: string; dug?: string;
   // added in v2
   mode?: Mode; clock?: number; lastDeath?: number; stats?: Stats; achieved?: Record<string, number>;
-  led?: boolean; boost?: boolean; checkpoints?: Record<number, [number, number]>; crates?: Crate[];
+  led?: boolean; boost?: boolean; scanner?: boolean; overdrive?: boolean; checkpoints?: Record<number, [number, number]>; crates?: Crate[];
   paint?: Paintjob; paints?: string[]; savedAt?: number;
   /** The second tank of local co-op (player 2 on this computer), so it is still there after Continue. */
   mate?: TankSave;
+  /** Player 1's skill slots. */
+  skills?: (SkillId | null)[];
   /** Support beams players put down, like `dug`. */
   placed?: string;
   /** Lift beacons placed by the players: their own teleport points. */
@@ -51,7 +53,7 @@ export interface SaveData {
   tow?: boolean;
 }
 /** One tank as it is saved. */
-export interface TankSave { x: number; y: number; fuel: number; hull: number; slots: (Stack | null)[]; paint: Paintjob }
+export interface TankSave { x: number; y: number; fuel: number; hull: number; slots: (Stack | null)[]; paint: Paintjob; skills?: (SkillId | null)[] }
 export interface Move { dc: number; dr: number; p: number }
 export interface Dig { c: number; r: number; dir: Dir }
 export type Tone = "warn" | "good";
@@ -76,6 +78,13 @@ export class Tank {
   towedBy: number | null = null;
   boostTime = 0;
   boostCooldown = 0;
+  /** The skills in this player's two slots (Slot 1: Shift / LB, Slot 2: Q / RB). */
+  skills: (SkillId | null)[] = [null, null];
+  /** Scanner pulse and Overdrive Drill: seconds left, and seconds until they can be used again. */
+  scanTime = 0;
+  scanCooldown = 0;
+  overTime = 0;
+  overCooldown = 0;
   spin = 0;
   track = 0;
   shake = 0;
@@ -132,6 +141,8 @@ export class Game {
   achieved: Record<string, number> = {};
   led = false;
   boostOwned = false;
+  scannerOwned = false;
+  overdriveOwned = false;
   towCable = false;
   /** Lift beacons, oldest first. */
   beacons: [number, number][] = [];
@@ -168,6 +179,11 @@ export class Game {
   private get warned() { return this.t.warned; }
   get boostTime() { return this.t.boostTime; } set boostTime(v) { this.t.boostTime = v; }
   get boostCooldown() { return this.t.boostCooldown; } set boostCooldown(v) { this.t.boostCooldown = v; }
+  get skills() { return this.t.skills; } set skills(v) { this.t.skills = v; }
+  get scanTime() { return this.t.scanTime; } set scanTime(v) { this.t.scanTime = v; }
+  get scanCooldown() { return this.t.scanCooldown; } set scanCooldown(v) { this.t.scanCooldown = v; }
+  get overTime() { return this.t.overTime; } set overTime(v) { this.t.overTime = v; }
+  get overCooldown() { return this.t.overCooldown; } set overCooldown(v) { this.t.overCooldown = v; }
   get spin() { return this.t.spin; } set spin(v) { this.t.spin = v; }
   get track() { return this.t.track; } set track(v) { this.t.track = v; }
   get shake() { return this.t.shake; } set shake(v) { this.t.shake = v; }
@@ -195,6 +211,7 @@ export class Game {
       if (!remote && this.mateSave) this.applyTankSave(this.mateSave);
       else this.toSpawn(SPAWN_COL - 2);
       this.fuel = Math.min(this.fuel, this.tank);
+      if (!this.skills.some(Boolean)) for (const id of SKILL_IDS) this.autoEquip(id);
     });
     if (!remote) this.mateSave = null;
     return i;
@@ -225,6 +242,8 @@ export class Game {
     this.achieved = {};
     this.led = false;
     this.boostOwned = false;
+    this.scannerOwned = false;
+    this.overdriveOwned = false;
     this.towCable = false;
     this.beacons = [];
     this.checkpoints = {};
@@ -253,13 +272,14 @@ export class Game {
 
   /** One tank as it goes in the save. */
   private tankSave(t: Tank): TankSave {
-    return { x: t.col, y: t.row, fuel: t.fuel, hull: t.hull, slots: t.slots.map((st) => (st ? { ...st } : null)), paint: { ...t.paint } };
+    return { x: t.col, y: t.row, fuel: t.fuel, hull: t.hull, slots: t.slots.map((st) => (st ? { ...st } : null)), paint: { ...t.paint }, skills: [...t.skills] };
   }
 
   /** Puts a saved tank into the current tank, checking every value. */
   private applyTankSave(s: TankSave) {
     this.slots = okSlots(s.slots);
     this.paint = okPaint(s.paint);
+    this.loadSkills(s.skills);
     this.fuel = num(s.fuel, 0, this.tank, this.tank);
     this.hull = num(s.hull, 1, HULL.max, HULL.max);
     this.toSpawn(SPAWN_COL - 2);
@@ -278,6 +298,7 @@ export class Game {
     return {
       col: t.col, row: t.row, dir: t.dir, move: t.move, dig: t.dig, fuel: t.fuel, hull: t.hull, slots: t.slots,
       paint: t.paint, stranded: t.stranded, boostTime: t.boostTime, boostCooldown: t.boostCooldown, towedBy: t.towedBy,
+      scanTime: t.scanTime, scanCooldown: t.scanCooldown, overTime: t.overTime, overCooldown: t.overCooldown, skills: t.skills,
     };
   }
 
@@ -307,6 +328,11 @@ export class Game {
     t.towedBy = d.towedBy === 0 || d.towedBy === 1 ? d.towedBy : null;
     t.boostTime = num(d.boostTime, 0, 60, 0);
     t.boostCooldown = num(d.boostCooldown, 0, 600, 0);
+    t.scanTime = num(d.scanTime, 0, 60, 0);
+    t.scanCooldown = num(d.scanCooldown, 0, 600, 0);
+    t.overTime = num(d.overTime, 0, 60, 0);
+    t.overCooldown = num(d.overCooldown, 0, 600, 0);
+    if (Array.isArray(d.skills)) t.skills = okSkills(d.skills);
   }
 
   private load(s: SaveData) {
@@ -334,6 +360,8 @@ export class Game {
     this.achieved = { ...(s.achieved ?? {}) };
     this.led = !!s.led;
     this.boostOwned = !!s.boost;
+    this.scannerOwned = !!s.scanner;
+    this.overdriveOwned = !!s.overdrive;
     this.towCable = !!s.tow;
     this.beacons = sameSize ? okBeacons(s.beacons) : [];
     this.checkpoints = sameSize ? { ...(s.checkpoints ?? {}) } : {};
@@ -341,6 +369,7 @@ export class Game {
     this.paints = [...new Set([...(Array.isArray(s.paints) ? s.paints : []), ...PAINTS.filter((p) => p.price === 0).map((p) => p.id)])]
       .filter((id) => paintById(id));
     this.paint = okPaint(s.paint);
+    this.loadSkills(s.skills);
     this.mateSave = sameSize && s.mate && typeof s.mate === "object" ? s.mate : null;
     this.col = Math.floor(s.x + 0.5);
     this.row = Math.floor(s.y + 0.5);
@@ -357,10 +386,10 @@ export class Game {
       v: 2, seed: this.world.seed, money: this.money, levels: { ...this.levels }, slots: copy(p1.slots),
       fuel: p1.fuel, hull: p1.hull, x: p1.col, y: p1.row, dug: encodeDug(this.world), placed: encodePlaced(this.world),
       mode: this.mode, clock: this.clock, lastDeath: this.lastDeath, stats: structuredClone(this.stats), achieved: { ...this.achieved },
-      led: this.led, boost: this.boostOwned, tow: this.towCable, beacons: this.beacons.map((b) => [b[0], b[1]] as [number, number]),
+      led: this.led, boost: this.boostOwned, scanner: this.scannerOwned, overdrive: this.overdriveOwned, tow: this.towCable, beacons: this.beacons.map((b) => [b[0], b[1]] as [number, number]),
       checkpoints: { ...this.checkpoints },
       crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: copy(c.slots) })),
-      paint: { ...p1.paint }, paints: [...this.paints], savedAt: Date.now(),
+      paint: { ...p1.paint }, paints: [...this.paints], skills: [...p1.skills], savedAt: Date.now(),
       ...(mate ? { mate } : {}),
     };
   }
@@ -378,6 +407,8 @@ export class Game {
     this.clock = num(s.clock, 0, 1e9, this.clock);
     this.led = !!s.led;
     this.boostOwned = !!s.boost;
+    this.scannerOwned = !!s.scanner;
+    this.overdriveOwned = !!s.overdrive;
     this.towCable = !!s.tow;
     this.beacons = okBeacons(s.beacons);
     if (Array.isArray(s.paints)) this.paints = s.paints.filter((id) => typeof id === "string" && paintById(id));
@@ -509,8 +540,10 @@ export class Game {
       if (boost > 1 && Math.random() < dt * 40) this.flame();
     } else if (this.dig) {
       const d = this.dig, [dc, dr] = DIRS[d.dir];
-      this.spin += dt * 6;
+      this.spin += dt * (this.overTime > 0 ? 14 : 6);
       this.shake = 1;
+      this.overTime = Math.max(0, this.overTime - dt);
+      if (this.overTime > 0 && Math.random() < dt * 30) this.sparks();
       if (Math.random() < dt * 25) this.debris(this.col + 0.5 + dc * 0.55, this.row + 0.5 + dr * 0.55, this.world.get(d.c, d.r), d.r, 1);
     }
   }
@@ -522,6 +555,10 @@ export class Game {
     const powered = !this.stranded && (!drains || this.fuel > 0);
     if (this.boostTime > 0) this.boostTime = Math.max(0, this.boostTime - dt);
     if (this.boostCooldown > 0) this.boostCooldown = Math.max(0, this.boostCooldown - dt);
+    this.scanTime = Math.max(0, this.scanTime - dt);
+    this.scanCooldown = Math.max(0, this.scanCooldown - dt);
+    this.overTime = Math.max(0, this.overTime - dt);
+    this.overCooldown = Math.max(0, this.overCooldown - dt);
     if (!this.stranded) {
       if (this.move) this.updateMove(dt, drains);
       else if (this.dig) this.updateDig(dt, inp, powered, drains);
@@ -699,10 +736,12 @@ export class Game {
       return;
     }
     const key = d.r * W + d.c;
-    const p = (this.cracks.get(key)?.p ?? 0) + (dt * drillPower(this.levels.drill)) / hardnessOf(t, d.r);
-    this.spin += dt * 6;
-    this.shake = 1;
-    if (drains) this.fuel -= FUEL.dig * dt;
+    const over = this.overTime > 0;
+    const p = (this.cracks.get(key)?.p ?? 0) + (dt * drillPower(this.levels.drill) * (over ? OVERDRIVE.power : 1)) / hardnessOf(t, d.r);
+    this.spin += dt * (over ? 14 : 6);
+    this.shake = over ? 1.6 : 1;
+    if (drains) this.fuel -= FUEL.dig * (over ? OVERDRIVE.fuel : 1) * dt;
+    if (over && Math.random() < dt * 30) this.sparks();
     const [dc, dr] = DIRS[d.dir];
     // debris flies from the spot where the drill touches the block
     const hx = this.col + 0.5 + dc * 0.55, hy = this.row + 0.5 + dr * 0.55;
@@ -806,6 +845,16 @@ export class Game {
     this.particles.push({
       x: this.cx - dc * 0.45, y: this.cy - dr * 0.45 - (this.underground ? 0 : 0.2), vx: (Math.random() - 0.5) * 0.4, vy: -0.6 - Math.random() * 0.4,
       life: 0.7, max: 0.7, color: "#8c8f96", size: 0.06 + Math.random() * 0.05, grav: 0,
+    });
+  }
+
+  /** Overdrive: sparks fly off the drill tip. */
+  private sparks() {
+    const [dc, dr] = DIRS[this.dir];
+    const x = this.col + 0.5 + dc * 0.75, y = this.row + 0.5 + dr * 0.75;
+    this.particles.push({
+      x, y, vx: (Math.random() - 0.5) * 5 - dc * 2, vy: (Math.random() - 0.5) * 5 - dr * 2 - 1,
+      life: 0.3, max: 0.3, color: Math.random() < 0.5 ? "#fff3b0" : "#ffb02e", size: 0.04 + Math.random() * 0.04, grav: 0.6,
     });
   }
 
@@ -1073,6 +1122,75 @@ export class Game {
   buyBoost(): boolean {
     if (this.boostOwned || !this.pay(BOOST.price)) return false;
     this.boostOwned = true;
+    this.autoEquip("boost");
+    return true;
+  }
+
+  buyScanner(): boolean {
+    if (this.scannerOwned || !this.pay(SCANNER.price)) return false;
+    this.scannerOwned = true;
+    this.autoEquip("scanner");
+    return true;
+  }
+
+  buyOverdrive(): boolean {
+    if (this.overdriveOwned || !this.pay(OVERDRIVE.price)) return false;
+    this.overdriveOwned = true;
+    this.autoEquip("overdrive");
+    return true;
+  }
+
+  /** Whether the team has bought this skill. */
+  ownsSkill(id: SkillId) {
+    return id === "boost" ? this.boostOwned : id === "scanner" ? this.scannerOwned : this.overdriveOwned;
+  }
+
+  /** Puts an owned skill in a slot of the current tank (null empties it); if it was in the other slot, they swap. */
+  equipSkill(slot: number, id: SkillId | null): boolean {
+    if (slot < 0 || slot >= SKILL_SLOTS || (id && !this.ownsSkill(id))) return false;
+    const s = [...this.skills];
+    const other = id ? s.indexOf(id) : -1;
+    if (other >= 0 && other !== slot) s[other] = s[slot];
+    s[slot] = id;
+    this.skills = s;
+    return true;
+  }
+
+  /** A newly bought skill goes in a free slot. */
+  private autoEquip(id: SkillId) {
+    if (!this.ownsSkill(id) || this.skills.includes(id)) return;
+    const free = this.skills.indexOf(null);
+    if (free >= 0) this.equipSkill(free, id);
+  }
+
+  /** Uses the skill in slot 0 or 1. Returns false if the slot is empty or the skill isn't ready. */
+  useSkill(slot: number): boolean {
+    const id = this.skills[slot];
+    if (id === "boost") return this.tryBoost();
+    if (id === "scanner") return this.tryScan();
+    if (id === "overdrive") return this.tryOverdrive();
+    return false;
+  }
+
+  /** Skill slots from a save: owned skills only; an old save without slots fills them with what was bought. */
+  private loadSkills(saved: unknown) {
+    this.skills = Array.isArray(saved) ? okSkills(saved).map((id) => (id && this.ownsSkill(id) ? id : null)) : [null, null];
+    if (!Array.isArray(saved)) for (const id of SKILL_IDS) this.autoEquip(id);
+  }
+
+  /** Q: a sonar pulse that shows what's hidden around the tank for a few seconds. */
+  tryScan(): boolean {
+    if (!this.scannerOwned || this.scanCooldown > 0 || (this.stranded && this.hull <= 0)) return false;
+    this.scanTime = SCANNER.duration;
+    this.scanCooldown = SCANNER.cooldown;
+    return true;
+  }
+
+  /** R: the drill runs much faster for a few seconds, then cools down. */
+  tryOverdrive(): boolean {
+    if (!this.overdriveOwned || this.overCooldown > 0 || this.stranded) return false;
+    this.overTime = OVERDRIVE.duration;
+    this.overCooldown = OVERDRIVE.cooldown;
     return true;
   }
 
@@ -1193,6 +1311,16 @@ export class Game {
 
 function emptySlots(): (Stack | null)[] {
   return new Array(STACK_SLOTS).fill(null);
+}
+
+/** Two skill slots with real skills (or empty), no skill twice. */
+function okSkills(v: unknown[]): (SkillId | null)[] {
+  const out: (SkillId | null)[] = [];
+  for (let i = 0; i < SKILL_SLOTS; i++) {
+    const id = v[i];
+    out.push(typeof id === "string" && SKILL_IDS.includes(id as SkillId) && !out.includes(id as SkillId) ? (id as SkillId) : null);
+  }
+  return out;
 }
 
 /** Lift beacons from a save or the host: real tiles only. */

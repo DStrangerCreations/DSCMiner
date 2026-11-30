@@ -1,7 +1,7 @@
 // Entry point: wires input (keyboard, controllers, touch), the fixed-step game loop, rendering, UI,
 // saving, cloud saves and co-op (two players on one computer, or two computers online) together.
 import "./style.css";
-import { AUTOSAVE } from "./config";
+import { AUTOSAVE, SKILL_INFO, type SkillId } from "./config";
 import { cloud } from "./cloud";
 import { Game, Tank, type Dir, type Input, type SaveData } from "./game";
 import { recordHighscores } from "./highscores";
@@ -180,8 +180,13 @@ const release = (d: Dir) => { held = held.filter((x) => x !== d); };
 
 /** The tank a local player drives: player 1 drives "our" tank, player 2 the second one. */
 const tankOf = (player: number) => (player === 0 ? game.me : 1);
-const boost = (player: number) => {
-  if (game.as(tankOf(player), () => game.tryBoost())) ui.toast("Turbo boost!", "good", game.players.length > 1 && !net.active ? player : undefined);
+/** A skill key: uses the skill in slot 0 or 1 of a local player's tank. */
+const SKILL_ON: Record<SkillId, string> = { boost: "Turbo boost!", scanner: "Scanning…", overdrive: "Overdrive!" };
+const skill = (player: number, slot: number) => {
+  const tank = tankOf(player), tag = game.players.length > 1 && !net.active ? player : undefined;
+  const id = game.players[tank]?.skills[slot];
+  if (!id) ui.toast("No skill in this slot. Buy skills and pick two in the Garage (Skills).", "warn", tag);
+  else if (game.as(tank, () => game.useSkill(slot))) ui.toast(SKILL_ON[id], "good", tag);
 };
 
 addEventListener("keydown", (e) => {
@@ -201,8 +206,9 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     return;
   }
-  if (actionFor(k) === "boost") {
-    if (!e.repeat) boost(player);
+  const act = actionFor(k);
+  if (act === "skill1" || act === "skill2") {
+    if (!e.repeat) skill(player, act === "skill1" ? 0 : 1);
     e.preventDefault();
     return;
   }
@@ -218,8 +224,8 @@ addEventListener("keyup", (e) => {
 });
 addEventListener("blur", () => (held = []));
 
-setupTouch(root, {
-  press, release, boost: () => boost(0),
+const touch = setupTouch(root, {
+  press, release, skill1: () => skill(0, 0), skill2: () => skill(0, 1),
   inventory: () => ui.handleKey(keys.inventory, false),
   use: () => ui.handleKey(keys.interact, false),
   menu: () => ui.handleKey("escape", false),
@@ -244,7 +250,8 @@ const padHandlers = {
     if (b === PAD.A) ui.handleKey(keys.interact, false, tank);
     else if (b === PAD.X || b === PAD.BACK) ui.handleKey(keys.inventory, false, tank);
     else if (b === PAD.START) ui.handleKey("escape", false, tank);
-    else if (b === PAD.Y || b === PAD.LB || b === PAD.RB) boost(player);
+    else if (b === PAD.LB || b === PAD.Y) skill(player, 0);
+    else if (b === PAD.RB) skill(player, 1);
   },
   nav: (_pad: number, dir: Dir) => { if (ui.isOpen()) ui.padNav(dir); },
 };
@@ -299,6 +306,8 @@ function frame(now: number) {
   // two players on this computer share the screen (split when apart); online each sees their own tank
   const follow = game.players.length > 1 && !game.players.some((p) => p.remote) && game.me === 0 ? [0, 1] : [game.me];
   if (!ui.coveredByTitle) renderer.draw(game, dt, follow);
+  // the touch buttons show the names of the skills in the slots
+  touch?.label(game.players[game.me].skills.map((id) => (id ? SKILL_INFO[id].short : "—")));
   ui.update();
   requestAnimationFrame(frame);
 }

@@ -39,8 +39,8 @@ const per = (tiers: number[]) => (level: number) => {
 const OBS = 1.1, PRISM = 1.25;
 /** Dig speed multiplier. */
 export const drillPower = per([1, 1.45, 2, 2.7, 3.6, 4.8, 6.4, 6.4 * OBS, 6.4 * OBS * PRISM]);
-/** Driving and climbing speed multiplier from the engine. */
-export const enginePower = per([1, 1.07, 1.14, 1.22, 1.3, 1.4, 1.5, 1.5 * OBS, 1.5 * OBS * PRISM]);
+/** Driving and climbing speed multiplier from the engine: a little faster with every upgrade (1-2% a step). */
+export const enginePower = per([1, 1.03, 1.06, 1.09, 1.12, 1.16, 1.2, 1.26, 1.35]);
 /** Share of the underground wear that still reaches the tank (less is better). */
 export const armorWear = per([1, 0.78, 0.6, 0.46, 0.35, 0.27, 0.2, 0.2 / OBS, 0.2 / OBS / PRISM]);
 /** Fuel tank size in litres. */
@@ -96,6 +96,19 @@ export const METERS_PER_TILE = 10;
 
 /** Turbo boost skill (Shift): double speed for a few seconds, then a cooldown. */
 export const BOOST = { price: 5000, duration: 5, cooldown: 30, speed: 2, fuel: 1.6 };
+/** Skills: bought once in the garage; each player puts two of them in their skill slots. */
+export type SkillId = "boost" | "scanner" | "overdrive";
+export const SKILL_IDS: SkillId[] = ["boost", "scanner", "overdrive"];
+export const SKILL_SLOTS = 2;
+export const SKILL_INFO: Record<SkillId, { name: string; short: string; icon: string }> = {
+  boost: { name: "Turbo Boost", short: "Boost", icon: "🔥" },
+  scanner: { name: "Scanner", short: "Scan", icon: "📡" },
+  overdrive: { name: "Overdrive Drill", short: "Overdrive", icon: "⚙" },
+};
+/** Scanner skill: a sonar pulse that shows ores, gems, gas and lava within `radius` tiles for a few seconds. */
+export const SCANNER = { price: 3500, duration: 4, cooldown: 25, radius: 8 };
+/** Overdrive Drill skill: the drill works `power`× as fast for a few seconds, burning `fuel`× fuel while drilling. */
+export const OVERDRIVE = { price: 6000, duration: 6, cooldown: 30, power: 3, fuel: 1.5 };
 /** LED light: see further and less dark underground. */
 export const LED = { price: 1000, light: 1.4, dark: 0.75 };
 /**

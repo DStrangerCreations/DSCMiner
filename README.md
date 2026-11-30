@@ -22,7 +22,7 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - `I`: inventory · `E`: use a shop on the surface · `Esc`: menu (Resume, Save game, Options)
 - Every key can be rebound in Esc → Options, and the zoom level can be changed there too.
   Both are remembered in the browser.
-- **Controller:** left stick or d-pad drives, `A` uses a shop, `X` opens the inventory, `Y` / `LB` / `RB` boosts,
+- **Controller:** left stick or d-pad drives, `A` uses a shop, `X` opens the inventory, `LB` / `RB` use skill slot 1 / 2,
   `Start` opens the menu. In menus the d-pad moves, `A` selects and `B` goes back.
 
 ## Co-op
@@ -42,10 +42,13 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - **Inventory (`I`):** 3 rows of 10 slots; items of the same kind stack. The Cargo Hold decides how many items you
   can carry in total. Drag a stack to another slot to sort, drag it out of the grid to drop all of it,
   or right-click → Drop… to drop a number of them. On a phone a tap opens that menu.
-- **Upgrades**: Drill, Engine (driving and climbing speed), Armor, Fuel Tank, Cargo Hold and Cooling, going Copper → Iron → Gold → Emerald → Amethyst → Cobalt
+- **Upgrades**: Drill, Engine (a little faster driving and climbing per upgrade, up to 1.35×), Armor, Fuel Tank, Cargo Hold and Cooling, going Copper → Iron → Gold → Emerald → Amethyst → Cobalt
   → Obsidian (3 upgrades per tier) → Prismarine (5 upgrades). Obsidian is 10% better than Cobalt at everything,
   Prismarine another 25%, and once all six parts have at least one
   Prismarine upgrade the tank drives 1.2× as fast.
+- **Skills** (Garage → Skills, bought once): Turbo Boost (drive twice as fast), Scanner (a sonar pulse that shows
+  ores, gems, gas and lava within 8 tiles, also in the dark) and Overdrive Drill (drill 3× as fast). Every player has
+  two skill slots (`Shift` and `Q`, or `LB` and `RB`) and picks which skills go in them.
 - **Cooling** (fifth upgrade): below 3000 m the heat wears your hull, and lava burns it hard while you stand next
   to it. Cooling cuts both.
 - **Hazards:** gas pockets from 1000 m look like normal rock (green wisps give them away) and explode when you

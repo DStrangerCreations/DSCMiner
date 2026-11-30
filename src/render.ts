@@ -1,10 +1,11 @@
 // Draws the world, the shops, the tank, particles, day and night, and the underground darkness.
-import { DAY, LED } from "./config";
+import { DAY, LED, SCANNER } from "./config";
+import { ITEMS } from "./items";
 import { drawSky } from "./sky";
 import { drawTank } from "./tank";
 import { DIRS, type Dir, type Game } from "./game";
 import { crackTex, gasTex, grassTex, lavaTex, materialTex, oreTex, supportTex, wallTex } from "./textures";
-import { AIR, BUILDINGS, DIRT, GAS, H, LAVA, SUPPORT, SURF, W, isOre, materialAt, type Building } from "./world";
+import { AIR, BUILDINGS, DIRT, GAS, H, LAVA, SUPPORT, SURF, W, isOre, itemOf, materialAt, type Building } from "./world";
 import { clamp } from "./util";
 import { settings } from "./settings";
 
@@ -176,6 +177,7 @@ export class Renderer {
     }));
 
     this.darkness(game, camX, camY, spots);
+    game.players.forEach((t, i) => { if (t.scanTime > 0 && !t.remote) this.scan(game, i, camX, camY); });
 
     if (tags) {
       // P1 / P2 over each tank, so you can tell them apart
@@ -258,6 +260,55 @@ export class Renderer {
         if (crack) g.drawImage(crackTex(Math.min(4, 1 + Math.floor(crack.p * 4))), sx, sy, ts, ts);
       }
     }
+  }
+
+  /**
+   * The scanner pulse of tank i: a sonar ring, and the ores, gems, gas pockets and lava within reach
+   * drawn on top of the darkness with a coloured edge, fading out at the end.
+   */
+  private scan(game: Game, i: number, camX: number, camY: number) {
+    const { g, ts } = this;
+    const t = game.players[i];
+    const [cx, cy] = game.as(i, () => [game.cx, game.cy]);
+    const elapsed = SCANNER.duration - t.scanTime, fade = Math.min(1, t.scanTime);
+    const R = SCANNER.radius, x0 = cx * ts - camX, y0 = cy * ts - camY;
+    // the sonar ring sweeps out in the first moments
+    const ring = Math.min(1, elapsed / 0.7);
+    if (elapsed < 1.2) {
+      g.strokeStyle = `rgba(63,214,196,${0.8 * (1 - elapsed / 1.2)})`;
+      g.lineWidth = Math.max(2, ts * 0.08);
+      g.beginPath();
+      g.arc(x0, y0, ring * R * ts, 0, Math.PI * 2);
+      g.stroke();
+    }
+    const reach = ring * R, frame = Math.floor(game.time * 2.5) % 4;
+    for (let r = Math.floor(cy - R); r <= cy + R; r++) {
+      for (let c = Math.floor(cx - R); c <= cx + R; c++) {
+        if (Math.hypot(c + 0.5 - cx, r + 0.5 - cy) > reach) continue;
+        const tile = game.world.get(c, r);
+        if (!isOre(tile) && tile !== GAS && tile !== LAVA) continue;
+        const sx = c * ts - camX, sy = r * ts - camY;
+        if (sx < -ts || sy < -ts || sx > this.w || sy > this.h) continue;
+        const v = ((Math.imul(c, 73856093) ^ Math.imul(r, 19349663)) >>> 0) & 3, mat = materialAt(r);
+        const color = tile === GAS ? "#8fe36b" : tile === LAVA ? "#ff6a2a" : ITEMS[itemOf(tile)!].color;
+        g.globalAlpha = 0.9 * fade;
+        g.drawImage(tile === LAVA ? lavaTex(frame) : tile === GAS ? gasTex(mat, v) : oreTex(tile, mat, v), sx, sy, ts, ts);
+        g.globalAlpha = fade;
+        g.strokeStyle = color;
+        g.lineWidth = Math.max(2, ts * 0.06);
+        g.strokeRect(sx + 1, sy + 1, ts - 2, ts - 2);
+        if (tile === GAS) {
+          // a warning mark on gas pockets
+          g.fillStyle = "#8fe36b";
+          g.font = `900 ${Math.round(ts * 0.42)}px system-ui`;
+          g.textAlign = "center";
+          g.textBaseline = "middle";
+          g.fillText("!", sx + ts / 2, sy + ts / 2 + 1);
+          g.textBaseline = "alphabetic";
+        }
+      }
+    }
+    g.globalAlpha = 1;
   }
 
   /** A lift beacon: a little post with a blinking orange lamp. */

@@ -6,7 +6,7 @@
 // that arrives over the connection is checked before it is used: the other side could be anyone
 // who has the code.
 import { ACHIEVEMENTS, type AchievementDef } from "./achievements";
-import { BEACONS, TOOL_PRICE, UPGRADES } from "./config";
+import { BEACONS, SKILL_IDS, SKILL_SLOTS, TOOL_PRICE, UPGRADES, type SkillId } from "./config";
 import { cloud } from "./cloud";
 import { DIRS, Tank, type Dir, type Floater, type Game, type SaveData, type Tone } from "./game";
 import { ITEMS } from "./items";
@@ -37,6 +37,11 @@ const COMMANDS: Record<string, (a: unknown[]) => unknown[] | null> = {
   buyLed: () => [],
   buyBoost: () => [],
   tryBoost: () => [],
+  tryScan: () => [],
+  equipSkill: (a) => (isInt(a[0], 0, SKILL_SLOTS - 1) && (a[1] === null || SKILL_IDS.includes(a[1] as SkillId)) ? [a[0], a[1]] : null),
+  tryOverdrive: () => [],
+  buyScanner: () => [],
+  buyOverdrive: () => [],
   teleportTo: (a) => (isInt(a[0], 1, LAYERS.length - 1) ? [a[0]] : null),
   buyPaint: (a) => (typeof a[0] === "string" && a[0].length < 40 ? [a[0]] : null),
   setPaint: (a) => (PAINT_PARTS.some((p) => p.key === a[0]) && (a[1] === null || (typeof a[1] === "string" && a[1].length < 40)) ? [a[0], a[1]] : null),
@@ -285,7 +290,7 @@ export class Net {
     const g = this.game;
     const s = g.toSave();
     const shared = JSON.stringify({
-      money: s.money, levels: s.levels, clock: Math.floor(s.clock ?? 0), led: s.led, boost: s.boost, paints: s.paints, tow: s.tow, beacons: s.beacons,
+      money: s.money, levels: s.levels, clock: Math.floor(s.clock ?? 0), led: s.led, boost: s.boost, scanner: s.scanner, overdrive: s.overdrive, paints: s.paints, tow: s.tow, beacons: s.beacons,
       checkpoints: s.checkpoints, crates: s.crates, stats: { layers: g.stats.layers, deepest: g.stats.deepest },
     });
     const msg: Record<string, unknown> = {

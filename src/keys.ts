@@ -1,6 +1,6 @@
 // Key bindings: one key per action, remembered in this browser. Esc always opens the menu.
 
-export type Action = "up" | "down" | "left" | "right" | "inventory" | "interact" | "boost";
+export type Action = "up" | "down" | "left" | "right" | "inventory" | "interact" | "skill1" | "skill2";
 
 export const ACTIONS: { key: Action; label: string }[] = [
   { key: "up", label: "Drive up" },
@@ -9,10 +9,11 @@ export const ACTIONS: { key: Action; label: string }[] = [
   { key: "right", label: "Drive right" },
   { key: "inventory", label: "Open inventory" },
   { key: "interact", label: "Use" },
-  { key: "boost", label: "Turbo boost" },
+  { key: "skill1", label: "Skill slot 1" },
+  { key: "skill2", label: "Skill slot 2" },
 ];
 
-const DEFAULTS: Record<Action, string> = { up: "w", down: "s", left: "a", right: "d", inventory: "i", interact: "e", boost: "shift" };
+const DEFAULTS: Record<Action, string> = { up: "w", down: "s", left: "a", right: "d", inventory: "i", interact: "e", skill1: "shift", skill2: "q" };
 const STORE = "dscminer.keys.v1";
 
 function load(): Record<Action, string> {
@@ -20,6 +21,9 @@ function load(): Record<Action, string> {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) ?? "null") as Partial<Record<Action, string>> | null;
     for (const a of ACTIONS) if (typeof saved?.[a.key] === "string") keys[a.key] = saved[a.key]!;
+    // the old Turbo Boost key becomes skill slot 1
+    const old = (saved as { boost?: unknown } | null)?.boost;
+    if (typeof old === "string" && typeof saved?.skill1 !== "string") keys.skill1 = old;
   } catch {
     // no saved bindings (or storage blocked): use the defaults
   }
