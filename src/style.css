@@ -469,3 +469,40 @@ kbd.py { background: #e8a700; color: #1a1300; }
 /* prestige: a gold card across the top of the upgrades */
 .cards .card.prestige { grid-column: 1 / -1; border-color: #ffd21f; background: linear-gradient(135deg, #3a2f10, var(--card) 60%); }
 .cards .card.prestige h3 { color: #ffd21f; }
+
+/* toasts always above the menus, a little bigger */
+.toasts { z-index: 30; }
+.toast { padding: 11px 16px; font-size: 15px; }
+
+/* the two skill bars (keyboard, mouse and controller; phones have their own buttons) */
+.skillbar { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: none; zoom: var(--ui, 1); }
+.skillbar[hidden] { display: none; }
+.sb { width: 210px; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 8px; padding: 8px 10px;
+  border-radius: 12px; background: rgba(15, 18, 32, .88); border: 1px solid var(--line); }
+.sb-key { font: 700 11px ui-monospace, monospace; padding: 2px 6px; border-radius: 6px; background: #262c40; color: #fff; }
+.sb-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-state { font: 800 12px ui-monospace, monospace; color: var(--dim); }
+.sb-track { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: #262c40; overflow: hidden; }
+.sb-track i { display: block; height: 100%; width: 0; border-radius: inherit; background: #5b6280; transition: width .15s linear; }
+.sb { --c: #ffb02e; }
+.sb.sk-scanner { --c: #3fd6c4; }
+.sb.sk-overdrive { --c: #ffd21f; }
+.sb.on .sb-track i { background: var(--c); }
+.sb.ready { border-color: var(--c); box-shadow: 0 0 12px -4px var(--c); }
+.sb.ready .sb-track i { background: var(--c); }
+.sb.ready .sb-state { color: var(--c); }
+.sb.on .sb-state { color: #fff; }
+.sb.empty { opacity: .55; }
+@media (pointer: coarse) { .skillbar { display: none; } }
+@media (pointer: fine) { .hud .boost { display: none; } }
+
+/* skill upgrades on the garage cards */
+.skup { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.skup .sklv { display: flex; gap: 4px; }
+.skup button { flex: 1; }
+.card.skill.pick { cursor: pointer; }
+.card.skill.pick:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.reach { font-size: 12px; color: var(--dim); margin-top: 4px; }
+.reach b { color: var(--text); }
+.ach .reward.none { color: var(--dim); }
+.skup .sklv .pip { flex: none; width: 14px; }

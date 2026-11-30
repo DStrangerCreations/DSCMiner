@@ -63,6 +63,8 @@ const curve = (v: number) => v * v;
 
 class Sound {
   private ctx: AudioContext | null = null;
+  /** Little sound effects (the find pings). */
+  private fx!: GainNode;
   private music!: GainNode;
   private engineOut!: GainNode;
   private noise!: AudioBuffer;
@@ -147,6 +149,8 @@ class Sound {
     delay.connect(feedback).connect(delay);
     delay.connect(wet).connect(out);
     this.engineOut.connect(out);
+    this.fx = ctx.createGain();
+    this.fx.connect(out);
     this.applyVolumes();
     this.buildEngine(ctx);
     this.nextStep = ctx.currentTime + 0.1;
@@ -157,6 +161,31 @@ class Sound {
     const t = this.ctx.currentTime;
     this.music.gain.setTargetAtTime(curve(settings.music) * 1.6, t, 0.05);
     this.engineOut.gain.setTargetAtTime(curve(settings.engine) * 1.3, t, 0.05);
+    this.fx.gain.setTargetAtTime(curve(Math.max(settings.engine, settings.music)) * 1.1, t, 0.05);
+  }
+
+  /**
+   * A clear little ping: a bell for a fossil or relic (two notes going up), a coin-like chime for a crate.
+   * Sine tones with a quiet overtone and a quick, soft fade, so it sounds clean over the engine.
+   */
+  ping(kind: "relic" | "crate") {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running") return;
+    const notes = kind === "relic" ? [[1318.5, 0], [1975.5, 0.11]] : [[1568, 0], [2093, 0.07], [2637, 0.14]];
+    for (const [f, at] of notes) {
+      const t = ctx.currentTime + at;
+      for (const [mult, level] of [[1, 0.22], [2.76, 0.05]]) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "sine";
+        o.frequency.value = f * mult;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(level, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "relic" ? 1.1 : 0.6));
+        o.connect(g).connect(this.fx);
+        o.start(t);
+        o.stop(t + 1.2);
+      }
+    }
   }
 
   // ---------------------------------------------------------------- the tank

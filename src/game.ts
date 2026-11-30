@@ -2,13 +2,13 @@
 // The tank moves one tile at a time in four directions and turns to face where it goes.
 import {
   BEACONS, BOOST, CRACK_HEAL, OVERDRIVE, SCANNER, SKILL_IDS, SKILL_SLOTS, type SkillId, DAY, DYNAMITE, FUEL, GAS_BLAST, HEAT, HULL, JERRYCAN_FUEL, LED, MAX_LEVEL, PHYS, REPAIR_KIT_HULL,
-  PRISMARINE, START_MONEY, STEPS, tierOf, TOOL_PRICE, TOW_CABLE, UPGRADES, armorWear, cargoSlots, drillPower, enginePower, heatFactor, speedBonus, tankLiters,
+  MAX_SKILL_LEVEL, PRISMARINE, SKILL_UPGRADE, START_MONEY, STEPS, TIER_NAMES, tierOf, TOOL_PRICE, TOW_CABLE, UPGRADES, armorWear, cargoSlots, drillPower, enginePower, heatFactor, speedBonus, tankLiters,
   upgradePrice, type Levels, type UpgradeKey,
 } from "./config";
-import { ACHIEVEMENTS, newStats, tiersReached, type AchievementDef, type Stats } from "./achievements";
-import { ITEMS, ITEM_ORDER, RELICS, RELIC_CHANCE, type ItemId } from "./items";
+import { ACHIEVEMENTS, newStats, rewardOf, tiersReached, type AchievementDef, type Stats } from "./achievements";
+import { ITEMS, ITEM_ORDER, RELICS, type ItemId } from "./items";
 import {
-  AIR, BUILDINGS, GAS, H, LAVA, LAYERS, SUPPORT, isOre, decodeDug, encodeDug, encodePlaced, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable,
+  AIR, BUILDINGS, FOSSIL, GAS, H, LAVA, LAYERS, METEORITE, ROCKS, SUPPORT, drillNeeded, isOre, decodeDug, encodeDug, encodePlaced, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable,
   hardnessOf, itemOf, layerOf, materialAt,
   type Building,
 } from "./world";
@@ -56,6 +56,8 @@ export interface SaveData {
   beacons?: [number, number][];
   /** The tow cable was bought. */
   tow?: boolean;
+  /** Upgrade level (0-3) of every skill: a shorter cooldown. */
+  skillLevel?: Partial<Record<SkillId, number>>;
 }
 /** One tank as it is saved. */
 /** A market contract: deliver `n` of `item` until the end of day `until` for `reward`. */
@@ -65,6 +67,8 @@ const ORE_FROM: Partial<Record<ItemId, number>> = {
   coal: 1, copper: 8, iron: 45, silver: 90, gold: 160, cobalt: 260, emerald: 120, amethyst: 190, sapphire: 250, ruby: 330, diamond: 400,
 };
 export const MAX_CONTRACTS = 3;
+/** An old miner's buried crate: at most this much money and this many items, of ore no better than gold. */
+export const CRATE = { money: 250, items: 3, best: "gold" as ItemId };
 
 export interface TankSave { x: number; y: number; fuel: number; hull: number; slots: (Stack | null)[]; paint: Paintjob; skills?: (SkillId | null)[] }
 export interface Move { dc: number; dr: number; p: number }
@@ -86,7 +90,7 @@ export class Tank {
   paint: Paintjob = {};
   stranded = false;
   outTimer = 0;
-  warned = { fuel: false, hull: false, full: -10, heat: false, gas: -60, lava: -60 };
+  warned = { fuel: false, hull: false, full: -10, heat: false, gas: -60, lava: -60, hard: -10 };
   /** A stranded tank on a tow cable: the number of the tank pulling it. */
   towedBy: number | null = null;
   boostTime = 0;
@@ -158,6 +162,8 @@ export class Game {
   prestige = 0;
   scannerOwned = false;
   overdriveOwned = false;
+  /** Upgrade level of every skill (shared by the team): each level shortens its cooldown. */
+  skillLevel: Record<SkillId, number> = { boost: 0, scanner: 0, overdrive: 0 };
   towCable = false;
   /** Lift beacons, oldest first. */
   beacons: [number, number][] = [];
@@ -178,6 +184,8 @@ export class Game {
   onStranded: (why: "fuel" | "hull", player: number) => void = () => {};
   onLayer: (index: number, player: number) => void = () => {};
   onAchievement: (a: AchievementDef, tier: number, reward: number) => void = () => {};
+  /** A find: a fossil or relic dug out, or a crate opened (a little ping for that player). */
+  onPing: (kind: "relic" | "crate", player: number) => void = () => {};
 
   constructor(save?: SaveData | null) {
     if (save) this.load(save);
@@ -267,6 +275,7 @@ export class Game {
     this.boostOwned = false;
     this.scannerOwned = false;
     this.overdriveOwned = false;
+    this.skillLevel = { boost: 0, scanner: 0, overdrive: 0 };
     this.towCable = false;
     this.beacons = [];
     this.checkpoints = {};
@@ -388,6 +397,7 @@ export class Game {
     this.boostOwned = !!s.boost;
     this.scannerOwned = !!s.scanner;
     this.overdriveOwned = !!s.overdrive;
+    this.skillLevel = okSkillLevel(s.skillLevel);
     this.towCable = !!s.tow;
     this.beacons = sameSize ? okBeacons(s.beacons) : [];
     this.checkpoints = sameSize ? { ...(s.checkpoints ?? {}) } : {};
@@ -414,9 +424,9 @@ export class Game {
       v: 2, seed: this.world.seed, money: this.money, levels: { ...this.levels }, slots: copy(p1.slots),
       fuel: p1.fuel, hull: p1.hull, x: p1.col, y: p1.row, dug: encodeDug(this.world), placed: encodePlaced(this.world),
       mode: this.mode, clock: this.clock, lastDeath: this.lastDeath, stats: structuredClone(this.stats), achieved: { ...this.achieved },
-      led: this.led, boost: this.boostOwned, scanner: this.scannerOwned, overdrive: this.overdriveOwned, tow: this.towCable, beacons: this.beacons.map((b) => [b[0], b[1]] as [number, number]),
+      led: this.led, boost: this.boostOwned, scanner: this.scannerOwned, overdrive: this.overdriveOwned, skillLevel: { ...this.skillLevel }, tow: this.towCable, beacons: this.beacons.map((b) => [b[0], b[1]] as [number, number]),
       checkpoints: { ...this.checkpoints },
-      crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: copy(c.slots) })),
+      crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: copy(c.slots), ...(c.money ? { money: c.money } : {}) })),
       paint: { ...p1.paint }, paints: [...this.paints], skills: [...p1.skills],
       contracts: this.contracts.map((c) => ({ ...c })), contractDay: this.contractDay, prestige: this.prestige, savedAt: Date.now(),
       ...(mate ? { mate } : {}),
@@ -438,6 +448,7 @@ export class Game {
     this.boostOwned = !!s.boost;
     this.scannerOwned = !!s.scanner;
     this.overdriveOwned = !!s.overdrive;
+    if (s.skillLevel) this.skillLevel = okSkillLevel(s.skillLevel);
     this.towCable = !!s.tow;
     this.beacons = okBeacons(s.beacons);
     this.prestige = Math.floor(num(s.prestige, 0, 99, this.prestige));
@@ -653,7 +664,20 @@ export class Game {
   private canClimb(): boolean {
     if (this.row < SURF) return false; // on the surface there is no "up"
     const above = this.world.get(this.col, this.row - 1);
-    return above === AIR || diggable(above);
+    return above === AIR || (diggable(above) && this.canDrill(above, this.row - 1));
+  }
+
+  /** Is the drill good enough for tile t at row r? Deeper layers need a better drill, meteorite needs Obsidian. */
+  canDrill(t: number, r: number): boolean {
+    return this.creative || tierOf(this.levels.drill) >= drillNeeded(t, r);
+  }
+
+  /** Drove into rock that's too hard: say which drill it takes (not too often). */
+  private tooHard(t: number, r: number) {
+    if (this.time - this.warned.hard < 3) return;
+    this.warned.hard = this.time;
+    const tier = drillNeeded(t, r), what = t === METEORITE ? "Meteorite" : `The rock of ${LAYERS[layerOf(r)].name}`;
+    this.toast(`${what} is too hard for your drill: it takes at least ${TIER_NAMES[tier]} I (Garage → Drill).`, "warn");
   }
 
   /**
@@ -663,13 +687,20 @@ export class Game {
   private decide(inp: Input, powered: boolean) {
     const d = inp.dir;
     if (!powered || !d) return;
-    if (d === "up" && !this.canClimb()) return;
+    if (d === "up" && !this.canClimb()) {
+      const above = this.world.get(this.col, this.row - 1);
+      if (this.row >= SURF && diggable(above) && !this.canDrill(above, this.row - 1)) this.tooHard(above, this.row - 1);
+      return;
+    }
     this.dir = d;
     if (d === "left" || d === "right") this.lastSide = d;
     const [dc, dr] = DIRS[d];
     const t = this.world.get(this.col + dc, this.row + dr);
     if (t === AIR) this.startMove(dc, dr);
-    else if (diggable(t)) this.dig = { c: this.col + dc, r: this.row + dr, dir: d };
+    else if (diggable(t)) {
+      if (this.canDrill(t, this.row + dr)) this.dig = { c: this.col + dc, r: this.row + dr, dir: d };
+      else this.tooHard(t, this.row + dr);
+    }
   }
 
   /** The tank starts driving one tile; a teammate on its tow cable follows into the tile it leaves. */
@@ -774,7 +805,7 @@ export class Game {
   private updateDig(dt: number, inp: Input, powered: boolean, drains: boolean) {
     const d = this.dig!;
     const t = this.world.get(d.c, d.r);
-    if (inp.dir !== d.dir || !powered || !diggable(t)) {
+    if (inp.dir !== d.dir || !powered || !diggable(t) || !this.canDrill(t, d.r)) {
       this.dig = null;
       return;
     }
@@ -795,6 +826,7 @@ export class Game {
       this.debris(d.c + 0.5, d.r + 0.5, t, d.r, 10);
       this.mined(itemOf(t), d.c + 0.5, d.r + 0.3);
       this.dig = null;
+      if (t === FOSSIL) this.findRelic(d.c + 0.5, d.r + 0.3, d.r);
       if (t === GAS) this.blast(d.c, d.r, "gas");
       if (this.glint?.tiles.includes(key) && isOre(t)) {
         this.mined(itemOf(t), d.c + 0.5, d.r);
@@ -846,13 +878,14 @@ export class Game {
       for (let r = br - 1; r <= br + 1; r++) {
         for (let c = bc - 1; c <= bc + 1; c++) {
           const t = this.world.get(c, r);
-          if (r < SURF || !diggable(t)) continue;
+          if (r < SURF || !diggable(t) || !this.canDrill(t, r)) continue;
           this.setTile(c, r, AIR);
           this.debris(c + 0.5, r + 0.5, t, r, 4);
           if (t === GAS) {
             if (!done.has(r * W + c)) queue.push([c, r]);
             gasBlasts++;
-          } else this.mined(itemOf(t), c + 0.5, r + 0.3);
+          } else if (t === FOSSIL) this.findRelic(c + 0.5, r + 0.3, r);
+          else this.mined(itemOf(t), c + 0.5, r + 0.3);
         }
       }
       // fire and smoke
@@ -947,7 +980,6 @@ export class Game {
       this.stats.ores++;
       this.stats.mined[item] = (this.stats.mined[item] ?? 0) + 1;
     }
-    if (def.kind === "rock") this.maybeRelic(x, y);
     if (this.carried >= this.cargoCap) {
       if (this.time - this.warned.full > 2.5) {
         this.warned.full = this.time;
@@ -964,10 +996,9 @@ export class Game {
     this.log?.floaters.push({ ...f });
   }
 
-  /** Once in a while a broken block of rock hides a fossil or relic; deeper finds are rarer and worth more. */
-  private maybeRelic(x: number, y: number) {
-    if (Math.random() > RELIC_CHANCE) return;
-    const can = RELICS.filter((r) => this.depth >= r.from);
+  /** A fossil stone broke: a fossil or relic from around that depth (deeper finds are rarer and worth more). */
+  private findRelic(x: number, y: number, row: number) {
+    const can = RELICS.filter((r) => row - SURF >= r.from);
     if (!can.length) return;
     let pick = Math.random() * can.reduce((n, r) => n + r.weight, 0);
     const r = can.find((c) => (pick -= c.weight) < 0) ?? can[0];
@@ -977,6 +1008,7 @@ export class Game {
     const def = ITEMS[r.id];
     this.addFloater({ x, y: y - 0.3, text: `★ ${def.name}!`, color: def.color, life: 2.4 });
     this.toast(`You found a rare ${def.name}! Sell it at the Market or keep it.`, "good");
+    this.onPing("relic", this.cur);
     this.checkAchievements();
   }
 
@@ -989,7 +1021,7 @@ export class Game {
       if (n > had) {
         this.achieved[a.id] = n;
         let reward = 0;
-        for (let t = had + 1; t <= n; t++) reward += a.reward(t);
+        for (let t = had + 1; t <= n; t++) reward += rewardOf(a, t);
         reward = Math.round(reward * this.moneyMult);
         this.money += reward;
         this.onAchievement(a, n, reward);
@@ -1024,15 +1056,17 @@ export class Game {
       const a = Math.random() * Math.PI * 2, d = 5 + Math.random() * 7;
       const c = Math.round(this.col + Math.cos(a) * d), r = Math.round(this.row + Math.sin(a) * d);
       const t = this.world.get(c, r);
-      if (r < SURF + 2 || c < 1 || c > W - 2 || r > H - 2 || !(t === AIR || (diggable(t) && t !== GAS))) continue;
+      if (r < SURF + 2 || c < 1 || c > W - 2 || r > H - 2 || !(t === AIR || ROCKS.includes(t))) continue;
       if (this.crates.some((k) => k.c === c && k.r === r)) continue;
       if (t !== AIR) this.setTile(c, r, AIR);
-      // ore from around this depth
-      const ores = (Object.keys(ORE_FROM) as ItemId[]).filter((id) => ORE_FROM[id]! <= Math.max(1, r - SURF));
+      // a few ores from around this depth (never better than gold) and a little money
+      const ores = (Object.keys(ORE_FROM) as ItemId[])
+        .filter((id) => ORE_FROM[id]! <= Math.max(1, r - SURF) && ITEMS[id].value <= ITEMS[CRATE.best].value);
       const id = ores[Math.floor(Math.random() * ores.length)] ?? "coal";
       const slots = emptySlots();
-      slots[0] = { id, n: 2 + Math.floor(Math.random() * 4) };
-      this.crates.push({ c, r, slots, money: Math.round((150 + (r - SURF) * 6) / 10) * 10 });
+      slots[0] = { id, n: 1 + Math.floor(Math.random() * CRATE.items) };
+      const money = Math.min(CRATE.money, Math.round((60 + (r - SURF) * 0.5 + Math.random() * 60) / 10) * 10);
+      this.crates.push({ c, r, slots, money });
       this.toast("You hear a rattle… an old miner's crate is buried nearby. Look for the glow!", "good");
       return true;
     }
@@ -1183,6 +1217,7 @@ export class Game {
 
   /** Takes what fits from a crate; the rest stays inside. */
   private openCrate(crate: Crate) {
+    this.onPing("crate", this.cur);
     if (crate.money) {
       const pay = Math.round(crate.money * this.moneyMult);
       crate.money = 0;
@@ -1325,6 +1360,31 @@ export class Game {
     return true;
   }
 
+  /** Cooldown of a skill in seconds: shorter for every upgrade level. */
+  cooldownOf(id: SkillId): number {
+    const base = id === "boost" ? BOOST.cooldown : id === "scanner" ? SCANNER.cooldown : OVERDRIVE.cooldown;
+    return base - SKILL_UPGRADE.cut[this.skillLevel[id]];
+  }
+
+  /** How long a skill lasts once used, in seconds. */
+  durationOf(id: SkillId): number {
+    return id === "boost" ? BOOST.duration : id === "scanner" ? SCANNER.duration : OVERDRIVE.duration;
+  }
+
+  /** Price of the next upgrade of a skill, or null when it is at the top level. */
+  skillUpgradePrice(id: SkillId): number | null {
+    const lv = this.skillLevel[id];
+    return lv >= MAX_SKILL_LEVEL ? null : SKILL_UPGRADE.prices[lv];
+  }
+
+  /** Garage → Skills: a shorter cooldown for a skill the team owns (three levels). */
+  upgradeSkill(id: SkillId): boolean {
+    const price = this.skillUpgradePrice(id);
+    if (!this.ownsSkill(id) || price === null || !this.pay(price)) return false;
+    this.skillLevel = { ...this.skillLevel, [id]: this.skillLevel[id] + 1 };
+    return true;
+  }
+
   /** Whether the team has bought this skill. */
   ownsSkill(id: SkillId) {
     return id === "boost" ? this.boostOwned : id === "scanner" ? this.scannerOwned : this.overdriveOwned;
@@ -1367,7 +1427,7 @@ export class Game {
   tryScan(): boolean {
     if (!this.scannerOwned || this.scanCooldown > 0 || (this.stranded && this.hull <= 0)) return false;
     this.scanTime = SCANNER.duration;
-    this.scanCooldown = SCANNER.cooldown;
+    this.scanCooldown = this.cooldownOf("scanner");
     return true;
   }
 
@@ -1375,7 +1435,7 @@ export class Game {
   tryOverdrive(): boolean {
     if (!this.overdriveOwned || this.overCooldown > 0 || this.stranded) return false;
     this.overTime = OVERDRIVE.duration;
-    this.overCooldown = OVERDRIVE.cooldown;
+    this.overCooldown = this.cooldownOf("overdrive");
     return true;
   }
 
@@ -1383,7 +1443,7 @@ export class Game {
   tryBoost(): boolean {
     if (!this.boostOwned || this.boostCooldown > 0 || this.stranded) return false;
     this.boostTime = BOOST.duration;
-    this.boostCooldown = BOOST.cooldown;
+    this.boostCooldown = this.cooldownOf("boost");
     return true;
   }
 
@@ -1523,10 +1583,17 @@ function okBeacons(b: unknown): [number, number][] {
     .slice(-BEACONS).map((x) => [x[0], x[1]] as [number, number]);
 }
 
+/** Skill levels from a save or the host: whole numbers from 0 to the top level. */
+function okSkillLevel(v: unknown): Record<SkillId, number> {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const lv = (x: unknown) => (Number.isInteger(x) ? Math.max(0, Math.min(MAX_SKILL_LEVEL, x as number)) : 0);
+  return { boost: lv(o.boost), scanner: lv(o.scanner), overdrive: lv(o.overdrive) };
+}
+
 /** Crates from a save or from the host: real places and real items only, at most 50. */
 function okCrates(crates: unknown): Crate[] {
   if (!Array.isArray(crates)) return [];
   // (a crate may hold only money)
   return crates.filter((c) => c && Number.isInteger(c.c) && Number.isInteger(c.r) && Array.isArray(c.slots))
-    .slice(0, 50).map((c) => ({ c: c.c, r: c.r, slots: okSlots(c.slots), ...(Number.isFinite(c.money) && c.money > 0 ? { money: Math.min(1e7, Math.round(c.money)) } : {}) }));
+    .slice(0, 50).map((c) => ({ c: c.c, r: c.r, slots: okSlots(c.slots), ...(Number.isFinite(c.money) && c.money > 0 ? { money: Math.min(CRATE.money, Math.round(c.money)) } : {}) }));
 }

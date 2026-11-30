@@ -26,6 +26,9 @@ export const tierOf = (level: number) => (level <= 0 ? 0 : TIER_END.findIndex((e
 export const stepOf = (level: number) => level - 1 - TIER_END[tierOf(level) - 1];
 const ROMAN = ["I", "II", "III", "IV", "V"];
 /** "Stock", "Copper I", "Copper II", … "Prismarine V". */
+/** The first level of tier t (Copper I = 1, Iron I = 4, … Obsidian I = 19). */
+export const firstLevel = (tier: number) => (tier <= 0 ? 0 : TIER_END[tier - 1] + 1);
+export const OBSIDIAN = TIER_NAMES.indexOf("Obsidian");
 export const levelName = (level: number) => (level === 0 ? "Stock" : `${TIER_NAMES[tierOf(level)]} ${ROMAN[stepOf(level)]}`);
 
 /** Values per tier; each upgrade of a tier adds an equal part of the step to the next tier. */
@@ -96,6 +99,12 @@ export const METERS_PER_TILE = 10;
 
 /** Turbo boost skill (Shift): double speed for a few seconds, then a cooldown. */
 export const BOOST = { price: 5000, duration: 5, cooldown: 30, speed: 2, fuel: 1.6 };
+/**
+ * Skill upgrades (Garage → Skills, after buying a skill): three levels, each one shortens the cooldown.
+ * `cut` is the total number of seconds off the cooldown at level 0-3.
+ */
+export const SKILL_UPGRADE = { prices: [10000, 25000, 50000], cut: [0, 3, 7, 13] };
+export const MAX_SKILL_LEVEL = SKILL_UPGRADE.prices.length;
 /** Skills: bought once in the garage; each player puts two of them in their skill slots. */
 export type SkillId = "boost" | "scanner" | "overdrive";
 export const SKILL_IDS: SkillId[] = ["boost", "scanner", "overdrive"];
@@ -106,9 +115,9 @@ export const SKILL_INFO: Record<SkillId, { name: string; short: string; icon: st
   overdrive: { name: "Overdrive Drill", short: "Overdrive", icon: "⚙️" },
 };
 /** Scanner skill: a sonar pulse that shows ores, gems, gas and lava within `radius` tiles for a few seconds. */
-export const SCANNER = { price: 3500, duration: 4, cooldown: 25, radius: 8 };
+export const SCANNER = { price: 5000, duration: 4, cooldown: 25, radius: 8 };
 /** Overdrive Drill skill: the drill works `power`× as fast for a few seconds, burning `fuel`× fuel while drilling. */
-export const OVERDRIVE = { price: 6000, duration: 6, cooldown: 30, power: 3, fuel: 1.5 };
+export const OVERDRIVE = { price: 5000, duration: 6, cooldown: 30, power: 3, fuel: 1.5 };
 /** LED light: see further and less dark underground. */
 export const LED = { price: 1000, light: 1.4, dark: 0.75 };
 /**

@@ -67,6 +67,16 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   },
 ];
 
+/**
+ * The money an achievement tier really pays: the first tier of a multi-tier achievement pays nothing,
+ * ore achievements (Ore Miner and the collectors) pay half, all others three quarters of their base reward.
+ */
+export function rewardOf(a: AchievementDef, tier: number): number {
+  if (a.tiers.length > 1 && tier <= 1) return 0;
+  const share = a.id === "ores" || a.group === "collector" ? 0.5 : 0.75;
+  return Math.round((a.reward(tier) * share) / 10) * 10;
+}
+
 /** How many tiers of an achievement are reached. */
 export const tiersReached = (a: AchievementDef, s: Stats, daysAlive: number) => {
   const v = a.value(s, daysAlive);

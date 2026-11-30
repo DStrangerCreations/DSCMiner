@@ -10,15 +10,16 @@ export const H = SURF + DEPTH + 1; // + one row of bedrock at the bottom
 // Tile ids. 1-5 are the base rock of each depth, ORE0+ are ores and gems inside that rock.
 export const AIR = 0, DIRT = 1, CLAY = 2, STONE = 3, GRANITE = 4, BASALT = 5, BEDROCK = 6, CONCRETE = 7, ORE0 = 8;
 export const ROCKS = [DIRT, CLAY, STONE, GRANITE, BASALT];
-export const ORES: ItemId[] = ["coal", "copper", "iron", "silver", "gold", "cobalt", "emerald", "amethyst", "sapphire", "ruby", "diamond"];
+export const ORES: ItemId[] = ["coal", "copper", "iron", "silver", "gold", "cobalt", "emerald", "amethyst", "sapphire", "ruby", "diamond", "meteorite"];
 export const oreTile = (id: ItemId) => ORE0 + ORES.indexOf(id);
 /**
  * Hazards and building blocks, numbered after the ores:
  * GAS looks like the rock around it and explodes when you drill it out;
  * LAVA can't be drilled or driven through and burns a tank standing next to it;
- * SUPPORT is a wooden support beam a player put down (it breaks easily and gives nothing).
+ * SUPPORT is a wooden support beam a player put down (it breaks easily and gives nothing);
+ * FOSSIL is rock with a fossil in it: break it for a fossil or relic.
  */
-export const GAS = 20, LAVA = 21, SUPPORT = 22;
+export const GAS = 20, LAVA = 21, SUPPORT = 22, FOSSIL = 23;
 export const isOre = (t: number) => t >= ORE0 && t < ORE0 + ORES.length;
 /** Where the hazards start, in rows below the surface: gas from 1000 m, lava from 4000 m (Basalt Deep). */
 export const HAZARDS = { gasFrom: 100, lavaFrom: 400 };
@@ -29,19 +30,32 @@ const MATERIAL_HARDNESS = [0, 0.35, 0.5, 0.7, 1.1, 1.6];
 /** Extra seconds an ore or gem adds on top of the rock around it. */
 const ORE_HARDNESS: Partial<Record<ItemId, number>> = {
   coal: 0.3, copper: 0.5, iron: 0.7, silver: 0.8, gold: 0.9, cobalt: 1.6,
-  emerald: 1.2, amethyst: 1.3, sapphire: 1.6, ruby: 1.9, diamond: 2.6,
+  emerald: 1.2, amethyst: 1.3, sapphire: 1.6, ruby: 1.9, diamond: 2.6, meteorite: 2.2,
 };
 
 /** The layers of the mine; `from` is the depth in rows (×10 m). Reaching one for the first time is announced. */
 export const LAYERS = [
-  { name: "Topsoil", from: 0, mat: DIRT },
-  { name: "Clay Pits", from: 50, mat: CLAY },
-  { name: "Stone Depths", from: 100, mat: STONE },
-  { name: "Granite Halls", from: 200, mat: GRANITE },
-  { name: "Crystal Caves", from: 300, mat: GRANITE },
-  { name: "Basalt Deep", from: 400, mat: BASALT },
-  { name: "The Abyss", from: 500, mat: BASALT },
+  { name: "Topsoil", from: 0, mat: DIRT, drill: 0 },
+  { name: "Clay Pits", from: 50, mat: CLAY, drill: 0 },
+  { name: "Stone Depths", from: 100, mat: STONE, drill: 1 },
+  { name: "Granite Halls", from: 200, mat: GRANITE, drill: 2 },
+  { name: "Crystal Caves", from: 300, mat: GRANITE, drill: 3 },
+  { name: "Basalt Deep", from: 400, mat: BASALT, drill: 4 },
+  { name: "The Abyss", from: 500, mat: BASALT, drill: 5 },
 ];
+/** Meteorite is so hard that only an Obsidian drill (tier 7) breaks it. */
+export const METEORITE_DRILL = 7;
+export const METEORITE = ORE0 + ORES.indexOf("meteorite");
+
+/**
+ * The drill tier (0 = stock, 1 = Copper, … 7 = Obsidian) needed to break tile t at row r: the rock of
+ * every layer from Stone Depths down needs a better drill, meteorite needs Obsidian. Beams break with anything.
+ */
+export function drillNeeded(t: number, row: number): number {
+  if (t === SUPPORT) return 0;
+  if (t === METEORITE) return METEORITE_DRILL;
+  return LAYERS[layerOf(row)].drill;
+}
 
 /** Layer index of a row (0 at the surface), used for wear, the depth meter and the announcements. */
 export function layerOf(row: number): number {
@@ -63,6 +77,7 @@ export function itemOf(t: number): ItemId | null {
 export function hardnessOf(t: number, row: number): number {
   if (isOre(t)) return MATERIAL_HARDNESS[materialAt(row)] + (ORE_HARDNESS[ORES[t - ORE0]] ?? 1);
   if (t === GAS) return MATERIAL_HARDNESS[materialAt(row)];
+  if (t === FOSSIL) return MATERIAL_HARDNESS[materialAt(row)] + 0.6;
   if (t === SUPPORT) return 0.25;
   return MATERIAL_HARDNESS[t] ?? 1;
 }
@@ -157,7 +172,33 @@ function generate(seed: number): Uint8Array {
     }
   }
   hazards(t, seed);
+  finds(t, seed);
   return t;
+}
+
+/**
+ * Fossil stones and meteorites, on a random stream of their own and after everything else, so the caves,
+ * ores and hazards of existing saves stay where they were.
+ */
+function finds(t: Uint8Array, seed: number) {
+  const R = rng((seed ^ 0x27d4eb2f) >>> 0);
+  const rock = (x: number, y: number) => y > SURF && y < H - 1 && x > 0 && x < W - 1 && ROCKS.includes(t[y * W + x]);
+  // fossil stones: single blocks from 200 m down
+  for (let i = 0; i < Math.round((1.8 * (DEPTH - 20) * W) / 100 / 48); i++) {
+    const x = 1 + Math.floor(R() * (W - 2)), y = SURF + 20 + Math.floor(R() * (DEPTH - 20));
+    if (rock(x, y)) t[y * W + x] = FOSSIL;
+  }
+  // meteorites: small clumps from the Crystal Caves down
+  const from = 300;
+  for (let i = 0; i < Math.round((3 * (DEPTH - from) * W) / 100 / 48); i++) {
+    let x = 1 + Math.floor(R() * (W - 2)), y = SURF + from + Math.floor(R() * (DEPTH - from));
+    const size = 1 + Math.floor(R() * 3);
+    for (let s = 0; s < size; s++) {
+      if (rock(x, y)) t[y * W + x] = ORE0 + ORES.indexOf("meteorite");
+      if (R() < 0.5) x += R() < 0.5 ? 1 : -1;
+      else y += R() < 0.5 ? 1 : -1;
+    }
+  }
 }
 
 /**

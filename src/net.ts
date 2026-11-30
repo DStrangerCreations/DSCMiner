@@ -43,6 +43,7 @@ const COMMANDS: Record<string, (a: unknown[]) => unknown[] | null> = {
   tryOverdrive: () => [],
   buyScanner: () => [],
   buyOverdrive: () => [],
+  upgradeSkill: (a) => (SKILL_IDS.includes(a[0] as SkillId) ? [a[0]] : null),
   teleportTo: (a) => (isInt(a[0], 1, LAYERS.length - 1) ? [a[0]] : null),
   buyPaint: (a) => (typeof a[0] === "string" && a[0].length < 40 ? [a[0]] : null),
   setPaint: (a) => (PAINT_PARTS.some((p) => p.key === a[0]) && (a[1] === null || (typeof a[1] === "string" && a[1].length < 40)) ? [a[0], a[1]] : null),
@@ -71,6 +72,8 @@ export interface NetHooks {
   layer: (l: number) => void;
   achievement: (a: AchievementDef, tier: number, reward: number) => void;
   stranded: (why: "fuel" | "hull") => void;
+  /** Guest: a find of yours (fossil, relic or crate): play the ping. */
+  ping: (kind: "relic" | "crate") => void;
 }
 
 export class Net {
@@ -291,7 +294,7 @@ export class Net {
     const g = this.game;
     const s = g.toSave();
     const shared = JSON.stringify({
-      money: s.money, levels: s.levels, clock: Math.floor(s.clock ?? 0), led: s.led, boost: s.boost, scanner: s.scanner, overdrive: s.overdrive, paints: s.paints, tow: s.tow, beacons: s.beacons, contracts: s.contracts, prestige: s.prestige,
+      money: s.money, levels: s.levels, clock: Math.floor(s.clock ?? 0), led: s.led, boost: s.boost, scanner: s.scanner, overdrive: s.overdrive, skillLevel: s.skillLevel, paints: s.paints, tow: s.tow, beacons: s.beacons, contracts: s.contracts, prestige: s.prestige,
       checkpoints: s.checkpoints, crates: s.crates, stats: { layers: g.stats.layers, deepest: g.stats.deepest, found: g.stats.found },
     });
     const msg: Record<string, unknown> = {
@@ -312,7 +315,7 @@ export class Net {
   }
 
   /** Host: tell the guest something that happened to their tank or to the shared game. */
-  toGuest(kind: "toast" | "layer" | "ach" | "stranded", data: Record<string, unknown>) {
+  toGuest(kind: "toast" | "layer" | "ach" | "stranded" | "ping", data: Record<string, unknown>) {
     if (this.role === "host") this.send({ t: kind, ...data });
   }
 
@@ -378,6 +381,9 @@ export class Net {
       }
       case "stranded":
         if (m.why === "fuel" || m.why === "hull") this.hooks.stranded(m.why);
+        return;
+      case "ping":
+        if (m.k === "relic" || m.k === "crate") this.hooks.ping(m.k);
         return;
     }
   }

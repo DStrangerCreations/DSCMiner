@@ -2,9 +2,9 @@
 // the inventory and the rescue screen. Plain DOM, re-rendered when something changes.
 import {
   BOOST, FUEL, HULL, LED, OVERDRIVE, SCANNER, SKILL_INFO, TOW_CABLE, type SkillId, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, prismarineParts, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
-  levelName, tierOf, upgradePrice, type UpgradeKey,
+  MAX_SKILL_LEVEL, SKILL_UPGRADE, levelName, tierOf, upgradePrice, type UpgradeKey,
 } from "./config";
-import { ACHIEVEMENTS, type AchievementDef } from "./achievements";
+import { ACHIEVEMENTS, rewardOf, type AchievementDef } from "./achievements";
 import { drawBanner } from "./banner";
 import type { CloudUser } from "./cloud";
 import type { Game, Mode, SaveData, Tone, ToolId } from "./game";
@@ -15,7 +15,7 @@ import { PAINTS, PAINT_PARTS, type PaintPart } from "./paint";
 import { UI_SCALE, ZOOM, setLowGraphics, setUiScale, setVolume, setZoom, settings } from "./settings";
 import { drawTank } from "./tank";
 import { itemIcon } from "./textures";
-import { DEPTH, LAYERS, SURF } from "./world";
+import { DEPTH, LAYERS, METEORITE_DRILL, SURF } from "./world";
 import { esc, money, safeImageUrl } from "./util";
 import { byFocusKey, ensureFocus, focusKey, navigate } from "./nav";
 import type { Dir } from "./game";
@@ -77,6 +77,8 @@ export class UI {
   private hint: HTMLElement;
   private prompt: HTMLElement;
   private toasts: HTMLElement;
+  /** The two skill bars at the bottom of the screen (keyboard and mouse, controller). */
+  private skillbar: HTMLElement;
   private meter: HTMLElement;
   private announcer: HTMLElement;
   private overlay: HTMLElement;
@@ -137,6 +139,10 @@ export class UI {
       </div>
       <div class="depthmeter" aria-hidden="true"></div>
       <div class="announce" aria-live="polite"></div>
+      <div class="skillbar" hidden>
+        <div class="sb" data-sb="0"><kbd class="sb-key"></kbd><span class="sb-name"></span><span class="sb-state"></span><div class="sb-track"><i></i></div></div>
+        <div class="sb" data-sb="1"><kbd class="sb-key"></kbd><span class="sb-name"></span><span class="sb-state"></span><div class="sb-track"><i></i></div></div>
+      </div>
       <div class="keys"></div>
       <div class="prompt" hidden></div>
       <div class="toasts"></div>
@@ -147,6 +153,7 @@ export class UI {
     this.meter = $(root, ".depthmeter");
     this.announcer = $(root, ".announce");
     this.hint = $(root, ".keys");
+    this.skillbar = $(root, ".skillbar");
     this.prompt = $(root, ".prompt");
     this.toasts = $(root, ".toasts");
     this.overlay = $(root, ".overlay");
@@ -382,6 +389,42 @@ export class UI {
     if (other >= 0) g.as(other, () => this.updateHud2(other));
   }
 
+  /**
+   * The two skill bars: the key, the skill, and a bar that empties while it runs and fills up again
+   * during the cooldown. A full, glowing bar means ready.
+   */
+  private updateSkillbar(owned: boolean) {
+    const g = this.game;
+    this.skillbar.hidden = !owned;
+    if (!owned) return;
+    g.skills.forEach((id, i) => {
+      const el = this.skillbar.children[i] as HTMLElement;
+      const set = (key: string, value: string, apply: (v: string) => void) => {
+        if (this.last.get(`sb${i}${key}`) === value) return;
+        this.last.set(`sb${i}${key}`, value);
+        apply(value);
+      };
+      const key = this.padMode ? (i ? "RB" : "LB") : keyLabel(i ? keys.skill2 : keys.skill1);
+      set("key", key, (v) => ($(el, ".sb-key").textContent = v));
+      if (!id) {
+        set("state", "empty", () => {
+          el.className = "sb empty";
+          $(el, ".sb-name").textContent = "Empty slot";
+          $(el, ".sb-state").textContent = "";
+          ($(el, ".sb-track i") as HTMLElement).style.width = "0%";
+        });
+        return;
+      }
+      const [time, cool] = id === "boost" ? [g.boostTime, g.boostCooldown] : id === "scanner" ? [g.scanTime, g.scanCooldown] : [g.overTime, g.overCooldown];
+      const state = time > 0 ? "on" : cool > 0 ? "cool" : "ready";
+      const fill = time > 0 ? time / g.durationOf(id) : cool > 0 ? 1 - cool / g.cooldownOf(id) : 1;
+      set("name", id, () => ($(el, ".sb-name").textContent = `${SKILL_INFO[id].icon} ${SKILL_INFO[id].short}`));
+      set("state", state, (v) => (el.className = `sb ${v} sk-${id}`));
+      set("label", time > 0 ? `${time.toFixed(1)}s` : cool > 0 ? `${Math.ceil(cool)}s` : "Ready", (v) => ($(el, ".sb-state").textContent = v));
+      set("fill", `${Math.round(fill * 100)}`, (v) => (($(el, ".sb-track i") as HTMLElement).style.width = `${v}%`));
+    });
+  }
+
   /** The small HUD of the other player: depth, fuel, hull and cargo. */
   private updateHud2(i: number) {
     const g = this.game;
@@ -444,6 +487,7 @@ export class UI {
       }).filter(Boolean).join("\n"));
       boost.classList.toggle("ready", g.skills.some((id) => id && timers(id)[1] <= 0));
     }
+    this.updateSkillbar(owned);
     this.hud.classList.toggle("low-fuel", g.fuel < g.tank * 0.2 && !g.creative);
     this.hud.classList.toggle("low-hull", g.hull < 30 && !g.creative);
     const skillSet = g.skills.join(",");
@@ -514,6 +558,7 @@ export class UI {
     if (this.capture) return;
     // a controller keeps its place in the panel; otherwise the main button gets the focus
     const ctx = this.panel.querySelector<HTMLElement>(".ctx");
+    if (ctx) this.keepCtxInside(ctx);
     if (ctx) ensureFocus(ctx);
     else (byFocusKey(this.panel, focused) ?? this.panel.querySelector<HTMLButtonElement>("button.primary:not(:disabled)"))?.focus();
     if (this.padMode && !ctx) ensureFocus(this.panel);
@@ -562,7 +607,7 @@ export class UI {
       return;
     }
     if (a.matches(".slot.full")) this.openCtxAt(a);
-    else if (a instanceof HTMLButtonElement) a.click();
+    else if (a instanceof HTMLButtonElement || a.matches("[data-card]")) a.click();
   }
 
   /** B in a menu: back, like Esc. */
@@ -590,6 +635,10 @@ export class UI {
             ? `Prismarine bonus active: your tank drives ${PRISMARINE_SPEED}× as fast.`
             : `Prismarine bonus: ${PRISMARINE_SPEED}× driving speed once all ${UPGRADES.length} parts are Prismarine (${prism}/${UPGRADES.length}).`}</div>` : "";
       const next = levelName(lvl + 1);
+      // the drill decides which layers you can break into
+      const deepest = (l: number) => LAYERS.filter((x) => tierOf(l) >= x.drill).pop()!;
+      const opens = !maxed && deepest(lvl + 1) !== deepest(lvl) ? deepest(lvl + 1) : null;
+      const reach = u.key !== "drill" ? "" : `<div class="reach">Breaks rock down to <b>${deepest(lvl).name}</b>${opens ? ` · next: <b>${opens.name}</b>` : ""}${tierOf(lvl) >= METEORITE_DRILL ? " · and meteorite" : tierOf(lvl + 1) >= METEORITE_DRILL && !maxed ? " · next: meteorite" : ""}</div>`;
       const button = maxed
         ? `<button disabled>Maxed out</button>`
         : `<button class="buy" data-act="buy" data-key="${u.key}" ${g.money < price ? "disabled" : ""}>
@@ -599,7 +648,7 @@ export class UI {
         <p>${u.blurb}</p>
         <div class="pips">${pips}</div>
         <div class="stat">${u.stat(lvl)}${maxed ? "" : ` <span class="arrow">→</span> <b>${u.stat(lvl + 1)}</b>`}</div>
-        ${bonus}${button}
+        ${reach}${bonus}${button}
       </div>`;
     }).join("");
     const cost = g.repairCost();
@@ -612,32 +661,39 @@ export class UI {
     // every skill: what it does, buy it once, then put it in slot 1 or 2
     const keyOf = (i: number) => `<kbd>${esc(keyLabel(i ? keys.skill2 : keys.skill1))}</kbd>/<kbd class="pb">${i ? "RB" : "LB"}</kbd>`;
     const skillCard = (id: SkillId, color: string, price: number, buyAct: string, text: string) => {
-      const owned = g.ownsSkill(id), slot = g.skills.indexOf(id);
+      const owned = g.ownsSkill(id), slot = g.skills.indexOf(id), lv = g.skillLevel[id];
       const top = `<div class="card-top"><h3><i class="sicon">${SKILL_INFO[id].icon}</i>${SKILL_INFO[id].name}</h3>
-        <span class="tier" style="--c:${color}">${slot >= 0 ? `Active · Slot ${slot + 1}` : owned ? "Owned" : "Skill"}</span></div><p>${text}</p>`;
+        <span class="tier" style="--c:${color}">${slot >= 0 ? `Active · Slot ${slot + 1}` : owned ? `Level ${lv}` : "Skill"}</span></div><p>${text}</p>`;
       if (!owned) {
         return `<div class="card skill">${top}
           <button class="buy" data-act="${buyAct}" ${g.money < price ? "disabled" : ""}>Buy skill<span>${money(price)}</span></button></div>`;
       }
-      if (slot >= 0) return `<div class="card skill active" style="--c:${color}">${top}<div class="pickhint">Active in slot ${slot + 1}</div></div>`;
+      // three upgrade levels, each a shorter cooldown
+      const up = g.skillUpgradePrice(id), cut = SKILL_UPGRADE.cut;
+      const lvPips = Array.from({ length: MAX_SKILL_LEVEL }, (_, k) => `<i class="pip${k < lv ? " on" : ""}" style="--c:${color}"></i>`).join("");
+      const upgrade = `<div class="skup"><span class="sklv" title="Level ${lv} of ${MAX_SKILL_LEVEL}">${lvPips}</span>${up === null
+        ? `<button disabled>Fully upgraded · ${g.cooldownOf(id)} s cooldown</button>`
+        : `<button class="buy" data-act="skillup" data-skill="${id}" ${g.money < up ? "disabled" : ""}>Level ${lv + 1} · ${g.cooldownOf(id) - (cut[lv + 1] - cut[lv])} s cooldown<span>${money(up)}</span></button>`}</div>`;
+      if (slot >= 0) return `<div class="card skill active" style="--c:${color}">${top}<div class="pickhint">Active in slot ${slot + 1}</div>${upgrade}</div>`;
       if (this.swapSkill === id) {
         // both slots are taken: which skill does it replace?
         const choices = g.skills.map((cur, i) => `<button data-act="swapskill" data-slot="${i}">
           Slot ${i + 1}: ${cur ? `${SKILL_INFO[cur].icon} ${SKILL_INFO[cur].short}` : "empty"}</button>`).join("");
         return `<div class="card skill asking" style="--c:${color}">${top}
           <div class="pickhint">Swap for which skill?</div><div class="slotrow">${choices}</div>
-          <button class="ghost" data-act="swapcancel">Cancel</button></div>`;
+          <button class="ghost" data-act="swapcancel">Cancel</button>${upgrade}</div>`;
       }
-      // the whole card is a button: click it to make the skill active
-      return `<button class="card skill pick" data-act="pickskill" data-skill="${id}" style="--c:${color}">${top}<div class="pickhint">Click to make active</div></button>`;
+      // click the card to make the skill active (the upgrade button inside does its own thing)
+      return `<div class="card skill pick" data-card data-nav tabindex="0" role="button" data-act="pickskill" data-skill="${id}" style="--c:${color}">${top}
+        <div class="pickhint">Click to make active</div>${upgrade}</div>`;
     };
     const slotLine = `<div class="card slots-now"><h3>Your skill slots</h3>${g.skills.map((id, i) =>
       `<div class="slotnow"><b>Slot ${i + 1}</b> ${keyOf(i)} <span>${id ? `<i class="sicon">${SKILL_INFO[id].icon}</i>${SKILL_INFO[id].name}` : "empty"}</span></div>`).join("")}
       <p class="hint">You can have two skills ready at a time. Click a skill you own to make it active.</p></div>`;
     const skills = slotLine
-      + skillCard("boost", "#ff8a1e", BOOST.price, "boost", `Drive twice as fast for ${BOOST.duration} s, once every ${BOOST.cooldown} s. Uses ${BOOST.fuel}× fuel while it burns.`)
-      + skillCard("scanner", "#3fd6c4", SCANNER.price, "buyscan", `A sonar pulse: for ${SCANNER.duration} s you see ores, gems, gas pockets and lava up to ${SCANNER.radius} tiles away, even in the dark. Once every ${SCANNER.cooldown} s.`)
-      + skillCard("overdrive", "#ffd21f", OVERDRIVE.price, "buyover", `Your drill runs ${OVERDRIVE.power}× as fast for ${OVERDRIVE.duration} s, once every ${OVERDRIVE.cooldown} s. Drilling burns ${OVERDRIVE.fuel}× fuel while it's on.`);
+      + skillCard("boost", "#ff8a1e", BOOST.price, "boost", `Drive twice as fast for ${BOOST.duration} s, once every ${g.cooldownOf("boost")} s. Uses ${BOOST.fuel}× fuel while it burns.`)
+      + skillCard("scanner", "#3fd6c4", SCANNER.price, "buyscan", `A sonar pulse: for ${SCANNER.duration} s you see ores, gems, gas pockets and lava up to ${SCANNER.radius} tiles away, even in the dark. Once every ${g.cooldownOf("scanner")} s.`)
+      + skillCard("overdrive", "#ffd21f", OVERDRIVE.price, "buyover", `Your drill runs ${OVERDRIVE.power}× as fast for ${OVERDRIVE.duration} s, once every ${g.cooldownOf("overdrive")} s. Drilling burns ${OVERDRIVE.fuel}× fuel while it's on.`);
     const tab = this.garageTab;
     const tabs = (["upgrades", "skills"] as const).map((t) =>
       `<button class="tab${t === tab ? " on" : ""}" data-act="gtab" data-tab="${t}">${t === "upgrades" ? "Upgrades" : "Skills"}</button>`).join("");
@@ -875,7 +931,8 @@ export class UI {
       const fmt = (x: number) => (a.money ? money(x) : Number.isInteger(x) ? x.toLocaleString("en-US") : x.toFixed(1));
       const stars = a.tiers.map((_, i) => `<i class="${i < n ? "on" : ""}">★</i>`).join("");
       // what the next tier pays (prestige included)
-      const reward = done ? "" : `<em class="reward">Reward ${money(Math.round(a.reward(n + 1) * g.moneyMult))}</em>`;
+      const pays = done ? 0 : rewardOf(a, n + 1);
+      const reward = done ? "" : pays ? `<em class="reward">Reward ${money(Math.round(pays * g.moneyMult))}</em>` : `<em class="reward none">No reward for tier I</em>`;
       // fossils and relics show their picture once found, a silhouette before
       const pic = a.item ? `<i class="relic${n ? "" : " unknown"}" style="background-image:url(${itemIcon(a.item)})"></i>` : "";
       const name = a.item && !n ? "???" : a.name;
@@ -1034,6 +1091,13 @@ export class UI {
     this.render();
   }
 
+  /** Keeps the drop menu inside the panel: above the slot when there's no room below, left when there's none to the right. */
+  private keepCtxInside(ctx: HTMLElement) {
+    const p = this.panel.getBoundingClientRect(), r = ctx.getBoundingClientRect();
+    if (r.bottom > p.bottom - 8) ctx.style.top = `${Math.max(this.panel.scrollTop + 8, ctx.offsetTop - r.height)}px`;
+    if (r.right > p.right - 8) ctx.style.left = `${Math.max(8, ctx.offsetLeft - (r.right - p.right) - 16)}px`;
+  }
+
   private closeCtx() {
     if (!this.ctx) return;
     this.ctx = null;
@@ -1082,7 +1146,8 @@ export class UI {
   }
 
   private click(e: MouseEvent) {
-    const btn = (e.target as HTMLElement).closest("button");
+    // a skill card is clickable too, but a button inside it goes first
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button, [data-card]");
     if (!btn) {
       // a click next to the menu closes it (a tap on a slot opens a menu itself, see startDrag)
       if (this.ctx && !(e.target as HTMLElement).closest(".ctx, .slot.full")) this.closeCtx();
@@ -1162,6 +1227,14 @@ export class UI {
           return;
         }
         break;
+      case "skillup": {
+        const id = btn.dataset.skill as SkillId;
+        if (g.upgradeSkill(id)) {
+          this.toast(`${SKILL_INFO[id].name} level ${g.skillLevel[id]}: cooldown ${g.cooldownOf(id)} s`, "good");
+          this.save("shop");
+        }
+        break;
+      }
       case "pickskill": {
         const id = btn.dataset.skill as SkillId, free = g.skills.indexOf(null);
         if (free >= 0) {

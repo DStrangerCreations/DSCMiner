@@ -4,8 +4,8 @@ import { ITEMS } from "./items";
 import { drawSky } from "./sky";
 import { drawTank } from "./tank";
 import { DIRS, type Dir, type Game } from "./game";
-import { crackTex, gasTex, grassTex, lavaTex, materialTex, oreTex, supportTex, wallTex } from "./textures";
-import { AIR, BUILDINGS, DIRT, GAS, H, LAVA, SUPPORT, SURF, W, isOre, itemOf, materialAt, type Building } from "./world";
+import { crackTex, fossilTex, gasTex, grassTex, lavaTex, materialTex, oreTex, supportTex, wallTex } from "./textures";
+import { AIR, BUILDINGS, DIRT, FOSSIL, GAS, H, LAVA, SUPPORT, SURF, W, isOre, itemOf, materialAt, type Building } from "./world";
 import { clamp } from "./util";
 import { settings } from "./settings";
 
@@ -244,7 +244,7 @@ export class Renderer {
           g.drawImage(supportTex(), sx, sy, ts, ts);
           continue;
         }
-        g.drawImage(isOre(t) ? oreTex(t, mat, v) : t === GAS ? gasTex(mat, v) : materialTex(t, v), sx, sy, ts, ts);
+        g.drawImage(isOre(t) ? oreTex(t, mat, v) : t === GAS ? gasTex(mat, v) : t === FOSSIL ? fossilTex(mat, v) : materialTex(t, v), sx, sy, ts, ts);
         // soft edges where a block meets an open tunnel
         g.fillStyle = "rgba(0,0,0,.32)";
         if (world.get(c, r + 1) === AIR) g.fillRect(sx, sy + ts - e, ts, e);
@@ -287,13 +287,13 @@ export class Renderer {
       for (let c = Math.floor(cx - R); c <= cx + R; c++) {
         if (Math.hypot(c + 0.5 - cx, r + 0.5 - cy) > reach) continue;
         const tile = game.world.get(c, r);
-        if (!isOre(tile) && tile !== GAS && tile !== LAVA) continue;
+        if (!isOre(tile) && tile !== GAS && tile !== LAVA && tile !== FOSSIL) continue;
         const sx = c * ts - camX, sy = r * ts - camY;
         if (sx < -ts || sy < -ts || sx > this.w || sy > this.h) continue;
         const v = ((Math.imul(c, 73856093) ^ Math.imul(r, 19349663)) >>> 0) & 3, mat = materialAt(r);
-        const color = tile === GAS ? "#8fe36b" : tile === LAVA ? "#ff6a2a" : ITEMS[itemOf(tile)!].color;
+        const color = tile === GAS ? "#8fe36b" : tile === LAVA ? "#ff6a2a" : tile === FOSSIL ? "#e6d6b0" : ITEMS[itemOf(tile)!].color;
         g.globalAlpha = 0.9 * fade;
-        g.drawImage(tile === LAVA ? lavaTex(frame) : tile === GAS ? gasTex(mat, v) : oreTex(tile, mat, v), sx, sy, ts, ts);
+        g.drawImage(tile === LAVA ? lavaTex(frame) : tile === GAS ? gasTex(mat, v) : tile === FOSSIL ? fossilTex(mat, v) : oreTex(tile, mat, v), sx, sy, ts, ts);
         g.globalAlpha = fade;
         g.strokeStyle = color;
         g.lineWidth = Math.max(2, ts * 0.06);

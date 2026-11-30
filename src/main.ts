@@ -60,6 +60,7 @@ const net: Net = new Net(game, {
   layer: (l) => ui.announce(l),
   achievement: (a, tier, reward) => ui.achievement(a, tier, reward),
   stranded: (why) => ui.open("rescue", why, game.me),
+  ping: (kind) => sound.ping(kind),
 });
 
 /** Player 2 pressed a button on the device they want to play with. */
@@ -143,6 +144,10 @@ game.onStranded = (why, player) => {
 game.onLayer = (layer) => {
   ui.announce(layer);
   net.toGuest("layer", { l: layer });
+};
+game.onPing = (kind, player) => {
+  if (game.players[player]?.remote) net.toGuest("ping", { k: kind });
+  else sound.ping(kind);
 };
 game.onAchievement = (a, tier, reward) => {
   ui.achievement(a, tier, reward);

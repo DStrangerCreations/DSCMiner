@@ -302,12 +302,38 @@ function drawGem(p: Pix, id: ItemId, cx: number, cy: number, big: boolean) {
   }
 }
 
+/**
+ * A meteorite: a dark, charred lump with glowing violet cracks and a few bright specks.
+ * (cx, cy) is the middle, r the size; `R` makes every lump a little different.
+ */
+function meteor(p: Pix, cx: number, cy: number, r: number, R: () => number) {
+  const body = hex("#2a2340"), glow = hex("#b49bff"), wob = Array.from({ length: 10 }, () => 0.8 + R() * 0.3);
+  const inside = (x: number, y: number) => {
+    const dx = (x - cx) / r, dy = (y - cy) / (r * 0.85), a = Math.atan2(dy, dx);
+    const k = wob[Math.floor(((a + Math.PI) / (Math.PI * 2)) * 10) % 10];
+    return dx * dx + dy * dy <= k * k;
+  };
+  shape(p, inside, (x, y) => tone(body, ((cx - x) + (cy - y)) * 0.03 + (R() - 0.5) * 0.08), hex("#120e1e"));
+  // glowing cracks: short random walks from the middle
+  for (let k = 0; k < 3; k++) {
+    let x = Math.round(cx), y = Math.round(cy);
+    for (let s = 0; s < r + 1; s++) {
+      if (inside(x, y) && inside(x + 1, y) && inside(x, y + 1)) p.set(x, y, s % 3 === 0 ? tone(glow, 0.4) : glow);
+      const d = Math.floor(R() * 4);
+      x += d === 0 ? 1 : d === 1 ? -1 : 0;
+      y += d === 2 ? 1 : d === 3 ? -1 : 0;
+    }
+  }
+  p.set(Math.round(cx - r / 2), Math.round(cy - r / 2), [255, 255, 255]);
+}
+
 export function oreTex(tile: number, mat: number, v: number): HTMLCanvasElement {
   return cached(`o${tile}.${mat}.${v}`, () => {
     const p = materialPix(mat, v).clone();
     const id = ORES[tile - ORE0];
     const R = rng(tile * 7919 + mat * 31 + v * 3);
-    if (ITEMS[id].kind === "gem") {
+    if (id === "meteorite") meteor(p, 7.5 + (R() - 0.5) * 2, 7.5 + (R() - 0.5) * 2, 5.2, R);
+    else if (ITEMS[id].kind === "gem") {
       // one cut gem sitting in the rock, with a couple of glints around it
       const cx = 5 + Math.floor(R() * 6), cy = 5 + Math.floor(R() * 6);
       drawGem(p, id, cx, cy, false);
@@ -494,6 +520,7 @@ export function itemIcon(id: ItemId): string {
     else if (kind === "tool") toolIcon(p, id);
     else if (kind === "relic") relicIcon(p, id);
     else if (kind === "rock") lump(p, ROCK_MAT[id]!, 11);
+    else if (id === "meteorite") meteor(p, 7.5, 8, 6.2, rng(4711));
     else {
       lump(p, STONE, 23);
       oreNuggets(p, id, rng(id.length * 97), 4, [4, 10]);
@@ -543,6 +570,27 @@ export function lavaTex(frame: number): HTMLCanvasElement {
         p.set(x, y, c);
       }
     }
+    return p.canvas();
+  });
+}
+
+/** A fossil stone: the rock of that depth with a pale ammonite pressed into it, easy to spot. */
+export function fossilTex(mat: number, v: number): HTMLCanvasElement {
+  return cached(`fossil${mat}.${v}`, () => {
+    const p = materialPix(mat, v).clone();
+    const bone = hex("#e6d6b0"), dark = hex("#7a6a4c");
+    const cx = 7.5 + (v % 2 ? 0.6 : -0.6), cy = 7.5 + (v > 1 ? 0.5 : -0.5);
+    shape(p, (x, y) => (x - cx) ** 2 + (y - cy) ** 2 <= 30, (x, y) => tone(bone, ((cx - x) + (cy - y)) * 0.025), dark);
+    // the spiral and the ribs of the shell
+    for (let a = 0; a < Math.PI * 4.6; a += 0.12) {
+      const r = 0.7 + a * 0.33;
+      p.set(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), dark);
+    }
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2, x = Math.round(cx + Math.cos(a) * 4.4), y = Math.round(cy + Math.sin(a) * 4.4);
+      p.set(x, y, tone(bone, -0.25));
+    }
+    p.set(Math.round(cx - 3), Math.round(cy - 3), [255, 252, 240]);
     return p.canvas();
   });
 }

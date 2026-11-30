@@ -3,7 +3,7 @@
 export type ItemId =
   | "dirt" | "clay" | "stone" | "granite" | "basalt"
   | "coal" | "copper" | "iron" | "silver" | "gold" | "cobalt"
-  | "emerald" | "amethyst" | "sapphire" | "ruby" | "diamond"
+  | "emerald" | "amethyst" | "sapphire" | "ruby" | "diamond" | "meteorite"
   | "teleport" | "repairkit" | "jerrycan" | "dynamite" | "beacon" | "support"
   | "ammonite" | "trilobite" | "oldpick" | "fossilbone" | "minerlamp" | "fossilskull" | "goldcoin" | "idol";
 
@@ -33,6 +33,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   sapphire: { name: "Sapphire", value: 700, color: "#2348e0", kind: "gem" },
   ruby: { name: "Ruby", value: 1100, color: "#ff2d55", kind: "gem" },
   diamond: { name: "Diamond", value: 2000, color: "#c4f6ff", kind: "gem" },
+  meteorite: { name: "Meteorite", value: 260, color: "#8a6cff", kind: "ore" },
   ammonite: { name: "Ammonite", value: 900, color: "#d8b98a", kind: "relic" },
   trilobite: { name: "Trilobite", value: 1200, color: "#8f8270", kind: "relic" },
   oldpick: { name: "Old Pickaxe", value: 1500, color: "#9aa3ad", kind: "relic" },
@@ -58,6 +59,5 @@ export const RELICS: { id: ItemId; from: number; weight: number }[] = [
   { id: "goldcoin", from: 350, weight: 3 }, { id: "idol", from: 450, weight: 2 },
 ];
 /** Chance that a broken block of rock hides a fossil or relic. */
-export const RELIC_CHANCE = 0.004;
 /** Ores and gems: these count for "ores mined" and each has its own collector achievement. */
 export const ORE_IDS = ITEM_ORDER.filter((id) => ITEMS[id].kind === "ore" || ITEMS[id].kind === "gem");
