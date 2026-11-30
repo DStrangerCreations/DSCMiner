@@ -204,7 +204,7 @@ export class Game {
   /** Stickers and horns bought (shared); each tank shows its own. */
   stickers: string[] = [];
   horns: string[] = ["classic"];
-  /** The Magma Worm was beaten (it doesn't come back, and you carry the title Wormslayer). */
+  /** The Magma Worm was beaten (it doesn't come back). */
   wormBeaten = false;
   /** The Magma Worm while it's out: its body (head first), health and timers. Not saved: it comes back. */
   worm: { segs: [number, number][]; hp: number; step: number; spit: number; bite: number; hurt: number; target: number } | null = null;
@@ -1846,7 +1846,7 @@ export class Game {
       const pay = Math.round(WORM.reward * this.moneyMult);
       this.money += pay;
       this.stats.earned += pay;
-      this.toast(`You beat the Magma Worm! +${pay.toLocaleString("en-US")} · new paint: Magma · title: Wormslayer`, "good");
+      this.toast(`You beat the Magma Worm! +${pay.toLocaleString("en-US")} · new paint: Magma`, "good");
       this.onPing("relic", this.cur);
       return;
     }

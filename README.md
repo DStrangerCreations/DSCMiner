@@ -81,7 +81,7 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
   (classic, big truck, clown, little tune). Honk with `H` (`Y` on a controller); online your friend hears it too.
 - **The Magma Worm** lives in The Core: it swims through the lava, pushes lava at you and bites when it's close.
   The Water Cannon (on the lava it's in) and dynamite (close to it) hurt it; after every hit it dives and comes back.
-  Beat it for €5,000, the Magma paint colour and the title Wormslayer.
+  Beat it for €5,000 and the Magma paint colour.
 - **Random events** while you're underground: a vein of ore starts to glint (double ore for a while), or an old
   miner's crate is buried nearby (up to €200 and a few ores, no better than gold; crates glow in the dark and ping
   when you drive over them).

@@ -457,7 +457,7 @@ export class UI {
       if (prop === "text") el.textContent = value;
       else el.style.width = value;
     };
-    set("mode", g.creative ? "Creative" : [g.prestige ? `★${g.prestige}` : "", g.wormBeaten ? "Wormslayer" : ""].filter(Boolean).join(" · "));
+    set("mode", g.creative ? "Creative" : g.prestige ? `★${g.prestige}` : "");
     set("money", g.creative ? "€∞" : money(g.money));
     set("day", `${g.day}`);
     set("clock", `${g.nightness > 0.5 ? "☾" : "☀"} ${g.clockText}`);
