@@ -32,7 +32,7 @@ let joinWait = false;
 function save(why: SaveReason = "local") {
   if (game.me !== 0) return;
   writeSave(game);
-  recordHighscores(game);
+  cloud.setScore(recordHighscores(game).earned);
   if (why === "manual" || why === "cloud") cloud.push(game.toSave(), why === "manual");
 }
 
@@ -115,6 +115,8 @@ const ui: UI = new UI(game, root, {
     ui.toast("Cloud save loaded", "good");
   },
   keepLocal: () => cloud.push(game.toSave(), true),
+  leaderboard: () => cloud.topScores(),
+  myUid: () => cloud.user?.uid ?? null,
   coop: {
     state: () => ({
       local: controls.p2 === null ? null : deviceName(controls.p2),

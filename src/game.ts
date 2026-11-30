@@ -9,7 +9,7 @@ import { ACHIEVEMENTS, newStats, rewardOf, tiersReached, type AchievementDef, ty
 import { BARS, ITEMS, ITEM_ORDER, RELICS, SMELT, type ItemId } from "./items";
 import { MINER_NAMES, SHOP_NAMES, type LostMiner, type Offer, type Resident } from "./residents";
 import {
-  AIR, BUILDINGS, CORE, DEPTH, FOSSIL, GAS, H, LAVA, LAYERS, freshTile, METEORITE, ROCKS, SUPPORT, drillNeeded, isOre, partOf, decodeDug, encodeWorld, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable,
+  AIR, BEDROCK, BUILDINGS, CONCRETE, CORE, DEPTH, FOSSIL, GAS, H, LAVA, LAYERS, freshTile, METEORITE, ROCKS, SUPPORT, drillNeeded, isOre, partOf, decodeDug, encodeWorld, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable,
   hardnessOf, itemOf, layerOf, materialAt,
   type Building,
 } from "./world";
@@ -70,6 +70,8 @@ export interface SaveData {
   residents?: Resident[]; lost?: LostMiner | null; offer?: Offer | null;
   /** The mole: its level (0 = none), the hats bought and the one it wears. */
   mole?: number; moleHats?: string[]; moleHat?: string | null;
+  /** Clean Sweep's rewards: unlocked, and whether the Shadow skin and the crown are on. */
+  swept?: boolean; shadow?: boolean; crown?: boolean;
 }
 /** One tank as it is saved. */
 /** A market contract: deliver `n` of `item` until the end of day `until` for `reward`. */
@@ -219,6 +221,14 @@ export class Game {
   mole = 0;
   moleHats: string[] = [];
   moleHat: string | null = null;
+  /** Clean Sweep was earned: the Shadow skin and the crown are unlocked; and whether they're switched on. */
+  swept = false;
+  shadow = false;
+  crown = false;
+  /** How many diggable blocks were left at the last count, and the mine version it was counted at. */
+  private leftCount = -1;
+  private leftVersion = -1;
+  private leftAt = -10;
   /** The Magma Worm was beaten (it doesn't come back). */
   wormBeaten = false;
   /** The Magma Worm while it's out: its body (head first), health and timers. Not saved: it comes back. */
@@ -348,6 +358,8 @@ export class Game {
     this.lost = null;
     this.offer = null;
     this.mole = 0;
+    this.swept = this.shadow = this.crown = false;
+    this.leftCount = this.leftVersion = -1;
     this.moleHats = [];
     this.moleHat = null;
     this.cracks.clear();
@@ -516,7 +528,7 @@ export class Game {
       paint: { ...p1.paint }, paints: [...this.paints], skills: [...p1.skills],
       stickers: [...this.stickers], horns: [...this.horns], sticker: p1.sticker, horn: p1.horn, worm: this.wormBeaten,
       residents: this.residents.map((r) => ({ ...r })), lost: this.lost ? { ...this.lost, carriedBy: null } : null, offer: this.offer ? { ...this.offer } : null,
-      mole: this.mole, moleHats: [...this.moleHats], moleHat: this.moleHat,
+      mole: this.mole, moleHats: [...this.moleHats], moleHat: this.moleHat, swept: this.swept, shadow: this.shadow, crown: this.crown,
       contracts: this.contracts.map((c) => ({ ...c })), contractDay: this.contractDay, prestige: this.prestige, savedAt: Date.now(),
       ...(mate ? { mate } : {}),
     };
@@ -530,6 +542,7 @@ export class Game {
       beacons: this.beacons, contracts: this.contracts, prestige: this.prestige, checkpoints: this.checkpoints,
       stickers: this.stickers, horns: this.horns, worm: this.wormBeaten,
       residents: this.residents, lost: this.lost, offer: this.offer, mole: this.mole, moleHats: this.moleHats, moleHat: this.moleHat,
+      swept: this.swept, shadow: this.shadow, crown: this.crown,
       crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: c.slots, ...(c.money ? { money: c.money } : {}) })),
     };
   }
@@ -1186,6 +1199,17 @@ export class Game {
   /** Reports achievement tiers reached since the last check, and pays their rewards. */
   checkAchievements() {
     if (this.creative) return; // creative runs don't count
+    if (!this.stats.cleared && this.world.version !== this.leftVersion && this.time - this.leftAt > 5) {
+      this.leftVersion = this.world.version;
+      this.leftAt = this.time;
+      this.leftCount = this.blocksLeft();
+      if (this.leftCount === 0) this.stats.cleared = 1;
+    }
+    if (this.stats.cleared && !this.swept) {
+      this.swept = this.shadow = this.crown = true;
+      if (!this.moleHats.includes("crown")) this.moleHats = [...this.moleHats, "crown"];
+      this.toast("100% cleared! The Shadow skin and a crown for your tank and mole are yours (Paint Shop).", "good");
+    }
     for (const a of ACHIEVEMENTS) {
       const n = tiersReached(a, this.stats, this.daysAlive);
       const had = this.achieved[a.id] ?? 0;
@@ -1393,6 +1417,7 @@ export class Game {
       const pay = Math.round(crate.money * this.moneyMult);
       crate.money = 0;
       this.money += pay;
+      this.stats.earned += pay;
       this.addFloater({ x: this.cx, y: this.cy - 0.8, text: `+€${pay.toLocaleString("en-US")}`, color: "#ffd21f", life: 2 });
       this.toast(`An old miner's crate: +€${pay.toLocaleString("en-US")}!`, "good");
     }
@@ -1838,9 +1863,23 @@ export class Game {
     this.mole = Number.isInteger(s.mole) ? Math.max(0, Math.min(MOLE.prices.length, s.mole!)) : 0;
     this.moleHats = okList(s.moleHats, (id) => !!moleHatById(id));
     this.moleHat = typeof s.moleHat === "string" && this.moleHats.includes(s.moleHat) ? s.moleHat : null;
+    this.swept = !!s.swept;
+    this.shadow = this.swept && !!s.shadow;
+    this.crown = this.swept && !!s.crown;
   }
 
   // ---------------------------------------------------------------- the mole
+
+  /** Diggable blocks still in the mine (lava, bedrock, the shops' concrete and your support beams don't count). */
+  blocksLeft(): number {
+    let n = 0;
+    for (const t of this.world.tiles) if (t !== AIR && t !== BEDROCK && t !== CONCRETE && t !== LAVA && t !== SUPPORT) n++;
+    return n;
+  }
+
+  /** Clean Sweep's rewards: the Shadow skin and the crown, on or off. */
+  setShadow(on: boolean) { if (this.swept) this.shadow = !!on; }
+  setCrown(on: boolean) { if (this.swept) this.crown = !!on; }
 
   /** Price of the mole or its next level, or null at the top. */
   molePrice(): number | null { return this.mole >= MOLE.prices.length ? null : MOLE.prices[this.mole]; }
@@ -1854,7 +1893,7 @@ export class Game {
 
   buyMoleHat(id: string): boolean {
     const h = moleHatById(id);
-    if (!h || !this.mole || this.moleHats.includes(id) || !this.pay(h.price)) return false;
+    if (!h || h.reward || !this.mole || this.moleHats.includes(id) || !this.pay(h.price)) return false;
     this.moleHats = [...this.moleHats, id];
     this.moleHat = id;
     return true;

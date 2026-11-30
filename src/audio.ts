@@ -65,6 +65,8 @@ class Sound {
   private ctx: AudioContext | null = null;
   /** Little sound effects (the find pings). */
   private fx!: GainNode;
+  /** The horn, with its own volume slider. */
+  private hornOut!: GainNode;
   private music!: GainNode;
   private engineOut!: GainNode;
   private noise!: AudioBuffer;
@@ -151,6 +153,8 @@ class Sound {
     this.engineOut.connect(out);
     this.fx = ctx.createGain();
     this.fx.connect(out);
+    this.hornOut = ctx.createGain();
+    this.hornOut.connect(out);
     this.applyVolumes();
     this.buildEngine(ctx);
     this.nextStep = ctx.currentTime + 0.1;
@@ -162,6 +166,7 @@ class Sound {
     this.music.gain.setTargetAtTime(curve(settings.music) * 1.6, t, 0.05);
     this.engineOut.gain.setTargetAtTime(curve(settings.engine) * 1.3, t, 0.05);
     this.fx.gain.setTargetAtTime(curve(Math.max(settings.engine, settings.music)) * 1.1, t, 0.05);
+    this.hornOut.gain.setTargetAtTime(curve(settings.horn) * 1.2, t, 0.05);
   }
 
   /**
@@ -183,7 +188,7 @@ class Sound {
       g.gain.exponentialRampToValueAtTime(level, t + 0.02);
       g.gain.setValueAtTime(level, t + len - 0.05);
       g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-      o.connect(lp).connect(g).connect(this.fx);
+      o.connect(lp).connect(g).connect(this.hornOut);
       o.start(t);
       o.stop(t + len + 0.05);
     };

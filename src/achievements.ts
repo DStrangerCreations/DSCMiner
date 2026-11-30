@@ -14,6 +14,7 @@ export interface Stats {
   layers: number[]; // layers discovered
   found: Partial<Record<ItemId, number>>; // fossils and relics found, per type
   contracts: number; // contracts delivered
+  cleared?: number; // 1 once every diggable block of the mine is gone
 }
 
 export const newStats = (): Stats => ({ mined: {}, ores: 0, tiles: 0, upgrades: 0, earned: 0, deepest: 0, layers: [0], found: {}, contracts: 0 });
@@ -31,6 +32,8 @@ export interface AchievementDef {
   reward: (tier: number) => number;
   /** A fossil or relic: shown with its picture in the collection. */
   item?: ItemId;
+  /** Hidden: shown as ??? until it's earned. */
+  hidden?: boolean;
 }
 
 const ORE_TIERS = [1, 25, 50, 100, 250, 1000];
@@ -44,6 +47,10 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: "upgrades", name: "Mechanic", unit: "upgrades bought", tiers: [1, 5, 15, 35, 90], group: "general", value: (s) => s.upgrades, reward: step(GENERAL_REWARD) },
   { id: "earned", name: "Money Maker", unit: "earned", money: true, tiers: [1000, 10000, 50000, 250000, 1000000], group: "general", value: (s) => s.earned, reward: step(GENERAL_REWARD) },
   { id: "contracts", name: "Contractor", unit: "contracts delivered", tiers: [1, 5, 15, 35, 75], group: "general", value: (s) => s.contracts, reward: step(GENERAL_REWARD) },
+  {
+    id: "clean", name: "Clean Sweep", unit: "the whole mine dug out", tiers: [1], group: "general", hidden: true,
+    value: (s) => s.cleared ?? 0, reward: () => 250000,
+  },
   { id: "days", name: "Survivor", unit: "days without dying", tiers: [1, 3, 7, 14, 30], group: "general", value: (_s, d) => d, reward: step(GENERAL_REWARD) },
   // a new layer pays more the deeper it is
   ...LAYERS.slice(1).map((l, i): AchievementDef => ({

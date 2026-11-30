@@ -53,12 +53,13 @@ export const HORNS: { id: string; name: string; price: number }[] = [
 export const hornById = (id: string) => HORNS.find((h) => h.id === id);
 
 /** Hats for the mole (paint shop, once you have a mole). */
-export const MOLE_HATS: { id: string; name: string; price: number }[] = [
+export const MOLE_HATS: { id: string; name: string; price: number; reward?: boolean }[] = [
   { id: "hardhat", name: "Hard Hat", price: 400 },
   { id: "cap", name: "Miner Cap", price: 600 },
   { id: "tophat", name: "Top Hat", price: 1200 },
   { id: "party", name: "Party Hat", price: 1200 },
-  { id: "crown", name: "Crown", price: 4000 },
+  // not for sale: Clean Sweep unlocks it
+  { id: "crown", name: "Crown", price: 0, reward: true },
 ];
 export const moleHatById = (id: string) => MOLE_HATS.find((h) => h.id === id);
 

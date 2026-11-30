@@ -23,7 +23,7 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - Every key can be rebound in Esc → Options, and the zoom level can be changed there too.
   Both are remembered in the browser.
 - **Sound:** a diesel engine that revs with your tank (and a grinding drill) plus music (a march on the title screen, a calm tune while you play), all
-  made in the browser (Web Audio, no sound files). Esc → Options has a volume slider for the music and the engine.
+  made in the browser (Web Audio, no sound files). Esc → Options has volume sliders for the music, the engine and the horn.
 - **Controller:** left stick or d-pad drives, `A` uses a shop, `X` opens the inventory, `LB` / `RB` use skill slot 1 / 2, `Y` honks,
   `Start` opens the menu. In menus the d-pad moves, `A` selects and `B` goes back.
 
@@ -95,6 +95,13 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - **Fossils and relics:** fossil stones (rock with a pale ammonite in it, from 200 m down) give a fossil or relic when
   you break them, with a little ping; deeper ones give rarer and more valuable finds. Sell them, and
   collect them all in Achievements → Fossils & relics.
+- **Highscores** (title screen and the pause menu): the players who earned the most in one run, selling, contracts,
+  crates and rewards (achievement money doesn't count). Sign in with Google and your best run goes on the list with
+  your first name when your game saves to the cloud (Firestore `scores/{uid}`: anyone may read the top 25, each player
+  writes only their own row, the score only goes up). The list is read at most once every 5 minutes.
+- **Clean Sweep** (hidden achievement): dig out every block of the mine (lava, bedrock and the shops' concrete
+  don't count). It unlocks the Shadow skin (a black, see-through tank and mole) and a crown for the tank and the
+  mole; switch them on and off in the Paint Shop.
 - **Achievements pay:** from tier II on, every achievement tier gives a little money (ore achievements less); the
   reward of the next tier is shown on each card. Ore Miner and the collectors have a sixth tier at 1000.
 - **Prestige (New Game+):** once every part is Prismarine, the Garage offers a prestige: a new mine and a fresh start,

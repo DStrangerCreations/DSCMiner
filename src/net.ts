@@ -45,6 +45,8 @@ const COMMANDS: Record<string, (a: unknown[]) => unknown[] | null> = {
   buyWater: () => [],
   honk: () => [],
   buyMole: () => [],
+  setShadow: (a) => (typeof a[0] === "boolean" ? [a[0]] : null),
+  setCrown: (a) => (typeof a[0] === "boolean" ? [a[0]] : null),
   buyMoleHat: (a) => (typeof a[0] === "string" && moleHatById(a[0]) ? [a[0]] : null),
   setMoleHat: (a) => (a[0] === null || (typeof a[0] === "string" && moleHatById(a[0])) ? [a[0]] : null),
   smelt: (a) => (typeof a[0] === "string" && BARS.some((b) => b.bar === a[0]) && isInt(a[1], 1, 100) ? [a[0], a[1]] : null),

@@ -52,6 +52,10 @@ class Cloud {
   private lastPush = 0;
   /** What the cloud holds now, so an unchanged game is never uploaded again. */
   private lastSent = "";
+  /** The best run's earnings, to go on the leaderboard with the next upload (only when it went up). */
+  private score = 0;
+  /** The leaderboard as last read, kept a few minutes so looking at it again costs no reads. */
+  private board: { at: number; rows: ScoreRow[] } | null = null;
 
   /** Restores a previous sign-in (without loading Firebase for players who never signed in). */
   async start() {
@@ -133,7 +137,57 @@ class Cloud {
     return this.flush();
   }
 
+  /** The best run's earnings; it goes up to the leaderboard with the next cloud save. */
+  setScore(earned: number) {
+    this.score = Math.max(this.score, Math.floor(earned));
+  }
+
+  /**
+   * The top of the leaderboard: name and earnings, best first. Read at most once every few minutes
+   * (also across page loads, from this device's storage), so watching it costs almost no reads.
+   */
+  async topScores(): Promise<ScoreRow[] | null> {
+    if (!this.board) {
+      try {
+        const c = JSON.parse(localStorage.getItem(BOARD_CACHE) ?? "null");
+        if (c && Array.isArray(c.rows) && Number.isFinite(c.at)) this.board = c;
+      } catch {
+        // nothing cached
+      }
+    }
+    if (this.board && Date.now() - this.board.at < BOARD_FRESH) return this.board.rows;
+    try {
+      const { fs, db } = await get();
+      const snap = await fs.getDocs(fs.query(fs.collection(db, "scores"), fs.orderBy("score", "desc"), fs.limit(BOARD_SIZE)));
+      const rows = snap.docs.map((d) => ({ uid: d.id, name: String(d.data().name ?? "Player").slice(0, 20), score: Number(d.data().score) || 0 }));
+      this.board = { at: Date.now(), rows };
+      try { localStorage.setItem(BOARD_CACHE, JSON.stringify(this.board)); } catch { /* storage blocked */ }
+      return rows;
+    } catch {
+      return this.board?.rows ?? null;
+    }
+  }
+
+  /** Puts the best run on the leaderboard if it beats what's there (one write, only when it went up). */
+  private async pushScore() {
+    if (!this.user || this.score <= 0) return;
+    const key = SCORE_SENT + this.user.uid;
+    let sent = 0;
+    try { sent = Number(localStorage.getItem(key)) || 0; } catch { /* storage blocked */ }
+    if (this.score <= sent) return;
+    const { fs, db } = await get();
+    await fs.setDoc(fs.doc(db, "scores", this.user.uid), { name: firstName(this.user.name).slice(0, 20), score: this.score, updatedAt: fs.serverTimestamp() });
+    try { localStorage.setItem(key, String(this.score)); } catch { /* storage blocked */ }
+    // our own row in the cached board is up to date too
+    if (this.board) {
+      const me = this.board.rows.find((r) => r.uid === this.user!.uid);
+      if (me) me.score = this.score;
+      this.board.rows.sort((a, b) => b.score - a.score);
+    }
+  }
+
   async flush() {
+    void this.pushScore().catch(() => {});
     const save = this.pending;
     if (!save || !this.user) return;
     this.pending = null;
@@ -190,6 +244,15 @@ class Cloud {
 }
 
 /** Only the first name goes to the other player. */
+/** One line of the leaderboard. */
+export interface ScoreRow { uid: string; name: string; score: number }
+const BOARD_SIZE = 20;
+/** The leaderboard is read again after this long (ms). */
+const BOARD_FRESH = 5 * 60 * 1000;
+const BOARD_CACHE = "dscminer.board.v1";
+/** The score last put on the leaderboard from this device, per player. */
+const SCORE_SENT = "dscminer.scoresent.";
+
 const firstName = (name: string) => (name.trim().split(/\s+/)[0] || "Player").slice(0, 40);
 
 export const cloud = new Cloud();

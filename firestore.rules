@@ -34,6 +34,24 @@ service cloud.firestore {
         && request.resource.data.answer is string && request.resource.data.answer.size() < 20000;
       allow delete: if request.auth != null && resource.data.host == request.auth.uid;
     }
+    // Highscores: anyone can read the top of the list (small pages only); each player writes only their own row:
+    // a first name, a whole-number score that only goes up, at most once every 30 seconds.
+    match /scores/{uid} {
+      allow get: if true;
+      allow list: if request.query.limit <= 25;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'score', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 20
+        && request.resource.data.score is int && request.resource.data.score > 0 && request.resource.data.score < 1000000000000
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'score', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 20
+        && request.resource.data.score is int && request.resource.data.score >= resource.data.score && request.resource.data.score < 1000000000000
+        && request.resource.data.updatedAt == request.time
+        && request.time > resource.data.updatedAt + duration.value(30, 's');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
     // everything else is closed
     match /{document=**} {
       allow read, write: if false;

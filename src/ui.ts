@@ -6,13 +6,14 @@ import {
 } from "./config";
 import { ACHIEVEMENTS, rewardOf, type AchievementDef } from "./achievements";
 import { drawBanner } from "./banner";
-import type { CloudUser } from "./cloud";
+import type { CloudUser, ScoreRow } from "./cloud";
 import type { Game, Mode, SaveData, Tone, ToolId } from "./game";
 import { loadHighscores } from "./highscores";
 import { BARS, ITEMS, SMELT, type ItemId } from "./items";
 import { ACTIONS, actionFor, bind, keyLabel, keys, resetKeys, type Action } from "./keys";
 import { HORNS, MOLE_HATS, PAINTS, PAINT_PARTS, STICKERS, type PaintPart } from "./paint";
 import { SHOP_NAMES } from "./residents";
+import { SHADOW_PAINT } from "./render";
 import { UI_SCALE, ZOOM, setLowGraphics, setUiScale, setVolume, setZoom, settings } from "./settings";
 import { drawTank } from "./tank";
 import { itemIcon } from "./textures";
@@ -22,7 +23,7 @@ import { byFocusKey, ensureFocus, focusKey, navigate } from "./nav";
 import type { Dir } from "./game";
 
 export type PanelKind =
-  | "garage" | "market" | "fuel" | "paint" | "smelter" | "contracts" | "inventory" | "rescue" | "menu" | "options" | "achievements" | "newgame" | "cloud" | "coop";
+  | "garage" | "market" | "fuel" | "paint" | "smelter" | "contracts" | "highscores" | "inventory" | "rescue" | "menu" | "options" | "achievements" | "newgame" | "cloud" | "coop";
 /** Why the game is saved: "manual" (Save game) and "cloud" (the 15-minute autosave) also upload; the rest stays on this device. */
 export type SaveReason = "manual" | "cloud" | "shop" | "local";
 
@@ -61,6 +62,9 @@ export interface UIHooks {
   signOut: () => void;
   loadCloud: (s: SaveData) => void;
   keepLocal: () => void;
+  /** The top of the leaderboard (null when it can't be read), and who you are on it. */
+  leaderboard: () => Promise<ScoreRow[] | null>;
+  myUid: () => string | null;
   coop: {
     state: () => CoopState;
     joinLocal: () => void;
@@ -208,6 +212,7 @@ export class UI {
         <div class="t-buttons">
           <button data-tact="new">${this.confirmNew ? "Sure? This ends your run" : "New game"}</button>
           <button class="primary" data-tact="continue" ${this.resume ? "" : "disabled"}>Continue</button>
+          <button data-tact="scores">Highscores</button>
           <button data-tact="options">Options</button>
         </div>
         <div class="t-account">${this.accountHtml(true)}</div>
@@ -237,6 +242,11 @@ export class UI {
         this.optionsFrom = "title";
         this.open("options");
         return;
+      case "scores":
+        this.optionsFrom = "title";
+        this.board = undefined; // look again (the cloud keeps it a few minutes anyway)
+        this.open("highscores");
+        return;
     }
   }
 
@@ -259,7 +269,7 @@ export class UI {
     }
     if (k === "escape") {
       if (this.ctx) this.closeCtx();
-      else if (this.kind === "options") this.optionsBack();
+      else if (this.kind === "options" || this.kind === "highscores") this.optionsBack();
       else if (this.kind === "achievements") this.open("menu");
       else if (this.kind) { if (this.closable()) this.close(); }
       else if (!this.titleOpen) this.open("menu");
@@ -554,6 +564,7 @@ export class UI {
       case "rescue": html = `<header><h2>${this.rescueWhy === "fuel" ? "Out of fuel!" : "Your tank was destroyed!"}</h2></header>` + this.rescue(); break;
       case "menu": html = this.menu(); break;
       case "options": html = head("Options", false) + this.options(); break;
+      case "highscores": html = head("Highscores", false) + this.leaderboard() + `<div class="foot"><button class="primary" data-act="back">Back</button></div>`; break;
       case "achievements": html = head("Achievements", false) + this.achievements(); break;
       case "newgame": html = head("New game", false) + this.newGame(); break;
       case "cloud": html = `<header><h2>Cloud save found</h2></header>` + this.cloudChoice(); break;
@@ -734,7 +745,7 @@ export class UI {
     g.fillRect(0, h - 34, w, 34);
     const game = this.game;
     drawTank(g, w / 2 - 14, h / 2 + 2, 210, {
-      ...game.levels, angle: 0, top: false, paint: game.paint, sticker: game.sticker, spin: 0.3, track: 0,
+      ...game.levels, angle: 0, top: false, paint: game.shadow ? SHADOW_PAINT : game.paint, sticker: game.sticker, spin: 0.3, track: 0,
       fill: game.carried / game.cargoCap, fillColors: game.cargoColors(), fuel: game.fuel / game.tank,
     });
   }
@@ -897,10 +908,13 @@ export class UI {
     const horns = HORNS.map((h) => g.horns.includes(h.id)
       ? `<button class="look${g.horn === h.id ? " on" : ""}" data-act="horn" data-id="${h.id}">${h.name}</button>`
       : `<button class="look locked" data-act="buyhorn" data-id="${h.id}" ${g.money < h.price ? "disabled" : ""}>${h.name}<span>${money(h.price)}</span></button>`).join("");
-    return `<h3 class="sub">Sticker</h3><div class="looks">${stickers}</div>
+    const sweep = g.swept ? `<h3 class="sub">Clean Sweep</h3><div class="looks">
+        <button class="look${g.shadow ? " on" : ""}" data-act="shadow">Shadow skin · ${g.shadow ? "on" : "off"}</button>
+        <button class="look${g.crown ? " on" : ""}" data-act="crown">Crown · ${g.crown ? "on" : "off"}</button></div>` : "";
+    return `${sweep}<h3 class="sub">Sticker</h3><div class="looks">${stickers}</div>
       <h3 class="sub">Horn <small>(${esc(keyLabel(keys.horn))} or Y)</small></h3><div class="looks">${horns}</div>${g.mole ? `
       <h3 class="sub">Mole hat</h3><div class="looks">${[`<button class="look${g.moleHat ? "" : " on"}" data-act="molehat" data-id="">None</button>`]
-        .concat(MOLE_HATS.map((h) => g.moleHats.includes(h.id)
+        .concat(MOLE_HATS.filter((h) => !h.reward || g.moleHats.includes(h.id)).map((h) => g.moleHats.includes(h.id)
           ? `<button class="look${g.moleHat === h.id ? " on" : ""}" data-act="molehat" data-id="${h.id}">${h.name}</button>`
           : `<button class="look locked" data-act="buymolehat" data-id="${h.id}" ${g.money < h.price ? "disabled" : ""}>${h.name}<span>${money(h.price)}</span></button>`)).join("")}</div>` : ""}`;
   }
@@ -942,6 +956,7 @@ export class UI {
         <button data-act="save" ${this.game.me ? "disabled" : ""}>${this.game.me ? "The host saves this game" : "Save game"}</button>
         <button data-act="coop">Co-op</button>
         <button data-act="achievements">Achievements</button>
+        <button data-act="highscores">Highscores</button>
         <button data-act="options">Options</button>
       </div>`;
   }
@@ -957,15 +972,16 @@ export class UI {
     let body = "";
     if (tab === "display") {
       body = slider("Zoom", "zoom", ZOOM.min * 100, ZOOM.max * 100, ZOOM.step * 100, Math.round(settings.zoom * 100))
+        + slider("UI scale", "ui", UI_SCALE.min * 100, UI_SCALE.max * 100, UI_SCALE.step * 100, Math.round(settings.ui * 100))
         + `<div class="slider"><span>Graphics</span>
           <div class="seg"><button class="${settings.low ? "" : "on"}" data-act="gfx" data-low="0">High</button><button class="${settings.low ? "on" : ""}" data-act="gfx" data-low="1">Low</button></div>
           <b></b></div>
-        <p class="hint">Low is for slower PCs and phones: fewer pixels and a simpler sky.</p>`
-        + slider("UI scale", "ui", UI_SCALE.min * 100, UI_SCALE.max * 100, UI_SCALE.step * 100, Math.round(settings.ui * 100));
+        <p class="hint">Low is for slower PCs and phones: fewer pixels and a simpler sky.</p>`;
     } else if (tab === "sound") {
       body = slider("Music", "music", 0, 100, 5, Math.round(settings.music * 100))
         + slider("Engine", "engine", 0, 100, 5, Math.round(settings.engine * 100))
-        + `<p class="hint">Music is the background tune; Engine is your tank's motor and drill.</p>`;
+        + slider("Horn", "horn", 0, 100, 5, Math.round(settings.horn * 100))
+        + `<p class="hint">Music is the background tune; Engine is your tank's motor and drill; Horn is your tank's horn (and your friend's).</p>`;
     } else if (tab === "keyboard") {
       // two columns of keys, so this tab is as tall as the others
       const rows = ACTIONS.map((a) => `<div class="bindrow"><span>${a.label}</span>
@@ -993,6 +1009,35 @@ export class UI {
       <div class="foot"><button class="primary" data-act="back">Back</button></div>`;
   }
 
+  /** The leaderboard as last loaded, and whether it is loading. */
+  private board: ScoreRow[] | null | undefined;
+  private boardLoading = false;
+
+  /**
+   * The Highscores tab: the best earnings of all players (sales, contracts and crates; achievement money doesn't
+   * count), with you highlighted, and your own best run on this device.
+   */
+  private leaderboard(): string {
+    if (this.board === undefined && !this.boardLoading) {
+      this.boardLoading = true;
+      void this.hooks.leaderboard().then((rows) => {
+        this.board = rows;
+        this.boardLoading = false;
+        if (this.kind === "highscores") this.render();
+      });
+    }
+    const best = loadHighscores().earned, me = this.hooks.myUid();
+    const rows = this.board;
+    const list = rows === undefined ? `<p class="hint">Loading the highscores…</p>`
+      : rows === null ? `<p class="hint">Couldn't load the highscores. Are you online?</p>`
+      : !rows.length ? `<p class="hint">Nobody is on the list yet. Be the first!</p>`
+      : `<ol class="board">${rows.map((r, i) => `<li class="${r.uid === me ? "me" : ""}${i < 3 ? ` top top${i + 1}` : ""}">
+          <span class="rank">${i < 3 ? ["🥇", "🥈", "🥉"][i] : i + 1}</span><b>${esc(r.name)}${r.uid === me ? " (you)" : ""}</b><span class="score">${money(r.score)}</span></li>`).join("")}</ol>`;
+    return `<div class="board-head"><span>Earned in one run: selling, contracts and crates (achievements don't count).</span>
+        <b>Your best: ${money(best)}</b></div>${list}
+      <p class="hint">${me ? "Your best run goes on the list when your game saves to the cloud." : "Sign in with Google (Options → Account) to put your best run on the list."}</p>`;
+  }
+
   private achievements(): string {
     const g = this.game;
     const hs = loadHighscores();
@@ -1006,10 +1051,11 @@ export class UI {
       const reward = done ? "" : pays ? `<em class="reward">Reward ${money(Math.round(pays * g.moneyMult))}</em>` : `<em class="reward none">No reward for tier I</em>`;
       // fossils and relics show their picture once found, a silhouette before
       const pic = a.item ? `<i class="relic${n ? "" : " unknown"}" style="background-image:url(${itemIcon(a.item)})"></i>` : "";
-      const name = a.item && !n ? "???" : a.name;
+      const secret = a.hidden && !n;
+      const name = (a.item || a.hidden) && !n ? "???" : a.name;
       return `<div class="ach${done ? " done" : n ? " part" : ""}${a.item ? " has-pic" : ""}">${pic}<div class="ach-top"><b>${name}</b><span class="stars">${stars}</span></div>
-        <small>${done ? `Complete · ${fmt(v)} ${a.money ? "" : a.unit}` : `${fmt(Math.min(v, next))} / ${fmt(next)} ${a.unit}`}</small>
-        <div class="track"><i style="width:${done ? 100 : Math.min(100, (v / next) * 100)}%"></i></div>${reward}</div>`;
+        <small>${secret ? "Hidden achievement" : done ? `Complete · ${a.hidden ? a.unit : `${fmt(v)} ${a.money ? "" : a.unit}`}` : `${fmt(Math.min(v, next))} / ${fmt(next)} ${a.unit}`}</small>
+        ${secret ? "" : `<div class="track"><i style="width:${done ? 100 : Math.min(100, (v / next) * 100)}%"></i></div>${reward}`}</div>`;
     };
     const group = (id: AchievementDef["group"], title: string) =>
       `<h3 class="sub">${title}</h3><div class="achs">${ACHIEVEMENTS.filter((a) => a.group === id).map(card).join("")}</div>`;
@@ -1198,8 +1244,8 @@ export class UI {
     } else if (t.matches("[data-ui]")) {
       setUiScale(Number(t.value) / 100);
       $(this.panel, "[data-ui-label]").textContent = `${Math.round(settings.ui * 100)}%`;
-    } else if (t.matches("[data-music]") || t.matches("[data-engine]")) {
-      const which = t.matches("[data-music]") ? "music" : "engine";
+    } else if (t.matches("[data-music]") || t.matches("[data-engine]") || t.matches("[data-horn]")) {
+      const which = t.matches("[data-music]") ? "music" : t.matches("[data-engine]") ? "engine" : "horn";
       setVolume(which, Number(t.value) / 100);
       $(this.panel, `[data-${which}-label]`).textContent = `${Math.round(settings[which] * 100)}%`;
     } else if (t.matches("[data-amount]")) $(this.panel, "[data-amount-label]").textContent = t.value;
@@ -1237,6 +1283,7 @@ export class UI {
       case "menu": this.open("menu"); return;
       case "options": this.optionsFrom = "menu"; this.open("options"); return;
       case "achievements": this.open("achievements"); return;
+      case "highscores": this.optionsFrom = "menu"; this.board = undefined; this.open("highscores"); return;
       case "coop": this.open("coop"); return;
       case "coop-local": this.hooks.coop.joinLocal(); this.render(); return;
       case "coop-cancel": this.hooks.coop.cancelJoin(); this.render(); return;
@@ -1374,6 +1421,8 @@ export class UI {
         break;
       }
       case "mole": if (g.buyMole()) { this.toast(g.mole === 1 ? "A mole hops onto your tank! It points at what it smells." : `Your mole is now level ${g.mole}: it smells further.`, "good"); this.save("shop"); } break;
+      case "shadow": g.setShadow(!g.shadow); this.save("shop"); break;
+      case "crown": g.setCrown(!g.crown); this.save("shop"); break;
       case "molehat": g.setMoleHat(btn.dataset.id || null); this.save("shop"); break;
       case "buymolehat": if (g.buyMoleHat(btn.dataset.id!)) { this.toast("Your mole loves its new hat!", "good"); this.save("shop"); } break;
       case "smelt": {

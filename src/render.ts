@@ -18,6 +18,9 @@ const VINTAGE = "Georgia, 'Times New Roman', serif";
 const DARK_STOPS: [number, number][] = [[0, 0], [6, 0.12], [20, 0.35], [100, 0.68], [200, 0.82], [400, 0.9], [600, 0.95]];
 
 
+/** The Shadow skin: every part of the tank near-black (drawn see-through). */
+export const SHADOW_PAINT = { hull: "#16161c", turret: "#1c1c24", drill: "#24242c", tracks: "#0b0b0e", drums: "#1a1a20", hopper: "#141418" };
+
 export class Renderer {
   private g: CanvasRenderingContext2D;
   private dark = document.createElement("canvas");
@@ -171,14 +174,18 @@ export class Renderer {
       const cy = game.cy * ts - camY + (Math.random() - 0.5) * shake;
       spots.push([cx, cy, t.dir]);
       if (t.stranded && t.hull <= 0) return;
+      // the Shadow skin: a black, see-through tank and mole
+      if (game.shadow) g.globalAlpha = 0.62;
       drawTank(g, cx, cy, ts, {
         ...game.levels, angle: t.angle, spin: t.spin, track: t.track,
         // underground you look down on the tank; on the surface you see it from the side
-        top: game.underground, paint: t.paint, sticker: t.sticker,
+        top: game.underground, paint: game.shadow ? SHADOW_PAINT : t.paint, sticker: game.shadow ? null : t.sticker,
         fill: game.carried / game.cargoCap, fillColors: game.cargoColors(),
         fuel: game.fuel / game.tank,
       });
       if (game.mole) this.mole(game, i, cx, cy, game.underground);
+      g.globalAlpha = 1;
+      if (game.crown) this.tankCrown(t.angle, cx, cy, game.underground);
       if (game.lost?.carriedBy === i) {
         const [dc, dr] = DIRS[t.dir], mx = cx - dc * ts * 1.0, my = cy - dr * ts * 1.0;
         g.strokeStyle = "#2a2d35";
@@ -530,8 +537,8 @@ export class Renderer {
     const twitch = Math.sin(t * 16) * u * 0.008 * (smell ? 1.6 : 0.6);
     const fur = (x: number, y: number, rx: number, ry: number) => {
       const gr = g.createRadialGradient(x - rx * 0.3, y - ry * 0.4, rx * 0.1, x, y, rx * 1.1);
-      gr.addColorStop(0, "#6f6472");
-      gr.addColorStop(1, "#2e2730");
+      gr.addColorStop(0, game.shadow ? "#2c2a30" : "#6f6472");
+      gr.addColorStop(1, game.shadow ? "#08080a" : "#2e2730");
       g.fillStyle = gr;
       g.beginPath();
       g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
@@ -541,7 +548,7 @@ export class Renderer {
       g.save();
       g.translate(x, y);
       g.rotate(rot);
-      g.fillStyle = "#f4a9bb";
+      g.fillStyle = game.shadow ? "#3a3440" : "#f4a9bb";
       g.beginPath();
       g.ellipse(0, 0, u * 0.07, u * 0.05, 0, 0, Math.PI * 2);
       g.fill();
@@ -569,21 +576,21 @@ export class Renderer {
       g.beginPath();
       g.ellipse(0, u * 0.03, u * 0.24, u * 0.04, 0, 0, Math.PI * 2);
       g.fill();
-      g.fillStyle = "#f4a9bb";
+      g.fillStyle = game.shadow ? "#3a3440" : "#f4a9bb";
       g.beginPath();
       g.ellipse(-u * 0.22, -u * 0.07, u * 0.035, u * 0.018, -0.4, 0, Math.PI * 2);
       g.fill(); // tail
       fur(-u * 0.03, -u * 0.12, u * 0.21, u * 0.15);
       fur(u * 0.13, -u * 0.13, u * 0.12, u * 0.1);
       // the snout, tapering to a pink nose
-      g.fillStyle = "#f2a0b5";
+      g.fillStyle = game.shadow ? "#35303b" : "#f2a0b5";
       g.beginPath();
       g.moveTo(u * 0.2, -u * 0.17);
       g.quadraticCurveTo(u * 0.33, -u * 0.15 + twitch, u * 0.35, -u * 0.11 + twitch);
       g.quadraticCurveTo(u * 0.3, -u * 0.07, u * 0.2, -u * 0.08);
       g.closePath();
       g.fill();
-      g.fillStyle = "#e8708f";
+      g.fillStyle = game.shadow ? "#4a4052" : "#e8708f";
       g.beginPath();
       g.arc(u * 0.345, -u * 0.115 + twitch, u * 0.03, 0, Math.PI * 2);
       g.fill();
@@ -629,12 +636,12 @@ export class Renderer {
       paw(u * 0.12, u * 0.13, 0.5);
       fur(-u * 0.04, 0, u * 0.19, u * 0.15);
       fur(u * 0.12, 0, u * 0.1, u * 0.09);
-      g.fillStyle = "#f2a0b5";
+      g.fillStyle = game.shadow ? "#35303b" : "#f2a0b5";
       g.beginPath();
       g.moveTo(u * 0.18, -u * 0.05);
       g.quadraticCurveTo(u * 0.33 + twitch, 0, u * 0.18, u * 0.05);
       g.fill();
-      g.fillStyle = "#e8708f";
+      g.fillStyle = game.shadow ? "#4a4052" : "#e8708f";
       g.beginPath();
       g.arc(u * 0.3 + twitch, 0, u * 0.028, 0, Math.PI * 2);
       g.fill();
@@ -654,6 +661,23 @@ export class Renderer {
         g.stroke();
       }
       if (game.moleHat) this.moleHat(game.moleHat, u * 0.08, 0, u, true);
+    }
+    g.restore();
+  }
+
+  /** Clean Sweep's crown on top of the turret, turned with the tank. */
+  private tankCrown(angle: number, cx: number, cy: number, top: boolean) {
+    const { g, ts } = this;
+    g.save();
+    if (top) {
+      g.translate(cx, cy);
+      g.rotate(angle);
+      this.moleHat("crown", ts * 0.02, 0, ts * 1.5, true);
+    } else {
+      g.translate(cx, cy + ts * 0.14);
+      g.rotate(angle);
+      if (Math.cos(angle) < -0.01) g.scale(1, -1);
+      this.moleHat("crown", ts * 0.02, -ts * 0.27, ts * 1.4, false);
     }
     g.restore();
   }
