@@ -295,11 +295,8 @@ export class Net {
     if (this.since < SNAPSHOT) return;
     this.since = 0;
     const g = this.game;
-    const s = g.toSave();
-    const shared = JSON.stringify({
-      money: s.money, levels: s.levels, clock: Math.floor(s.clock ?? 0), led: s.led, boost: s.boost, scanner: s.scanner, overdrive: s.overdrive, water: s.water, skillLevel: s.skillLevel, paints: s.paints, tow: s.tow, beacons: s.beacons, contracts: s.contracts, prestige: s.prestige,
-      checkpoints: s.checkpoints, crates: s.crates, stats: { layers: g.stats.layers, deepest: g.stats.deepest, found: g.stats.found },
-    });
+    // only the shared progress: encoding the whole mine 15 times a second would cost the host a lot
+    const shared = JSON.stringify({ ...g.sharedState(), stats: { layers: g.stats.layers, deepest: g.stats.deepest, found: g.stats.found } });
     const msg: Record<string, unknown> = {
       t: "s", tanks: [g.netTank(0), g.netTank(1)], clock: g.clock,
       cracks: [...g.cracks].map(([k, c]) => [k, Math.round(c.p * 100) / 100]),

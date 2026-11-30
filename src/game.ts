@@ -8,7 +8,7 @@ import {
 import { ACHIEVEMENTS, newStats, rewardOf, tiersReached, type AchievementDef, type Stats } from "./achievements";
 import { ITEMS, ITEM_ORDER, RELICS, type ItemId } from "./items";
 import {
-  AIR, BUILDINGS, CORE, DEPTH, FOSSIL, GAS, H, LAVA, LAYERS, encodeLava, freshTile, METEORITE, ROCKS, SUPPORT, drillNeeded, isOre, partOf, decodeDug, encodeDug, encodePlaced, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable,
+  AIR, BUILDINGS, CORE, DEPTH, FOSSIL, GAS, H, LAVA, LAYERS, freshTile, METEORITE, ROCKS, SUPPORT, drillNeeded, isOre, partOf, decodeDug, encodeWorld, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable,
   hardnessOf, itemOf, layerOf, materialAt,
   type Building,
 } from "./world";
@@ -447,7 +447,7 @@ export class Game {
     const mate = local2 ? this.tankSave(local2) : this.mateSave;
     return {
       v: 3, w: W, seed: this.world.seed, money: this.money, levels: { ...this.levels }, slots: copy(p1.slots),
-      fuel: p1.fuel, hull: p1.hull, x: p1.col, y: p1.row, dug: encodeDug(this.world), placed: encodePlaced(this.world), lava: encodeLava(this.world),
+      fuel: p1.fuel, hull: p1.hull, x: p1.col, y: p1.row, ...encodeWorld(this.world),
       mode: this.mode, clock: this.clock, lastDeath: this.lastDeath, stats: structuredClone(this.stats), achieved: { ...this.achieved },
       led: this.led, boost: this.boostOwned, scanner: this.scannerOwned, overdrive: this.overdriveOwned, water: this.waterOwned, skillLevel: { ...this.skillLevel }, tow: this.towCable, beacons: this.beacons.map((b) => [b[0], b[1]] as [number, number]),
       checkpoints: { ...this.checkpoints },
@@ -455,6 +455,16 @@ export class Game {
       paint: { ...p1.paint }, paints: [...this.paints], skills: [...p1.skills],
       contracts: this.contracts.map((c) => ({ ...c })), contractDay: this.contractDay, prestige: this.prestige, savedAt: Date.now(),
       ...(mate ? { mate } : {}),
+    };
+  }
+
+  /** The progress both players share online (what the host sends a few times a second): no mine, no tanks. */
+  sharedState(): Partial<SaveData> {
+    return {
+      money: this.money, levels: this.levels, clock: Math.floor(this.clock), led: this.led, boost: this.boostOwned, scanner: this.scannerOwned,
+      overdrive: this.overdriveOwned, water: this.waterOwned, skillLevel: this.skillLevel, paints: this.paints, tow: this.towCable,
+      beacons: this.beacons, contracts: this.contracts, prestige: this.prestige, checkpoints: this.checkpoints,
+      crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: c.slots, ...(c.money ? { money: c.money } : {}) })),
     };
   }
 

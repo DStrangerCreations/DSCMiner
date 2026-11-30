@@ -291,28 +291,48 @@ const freshTiles = (seed: number) => (fresh?.seed === seed ? fresh.tiles : (fres
 /** The tile at (c, r) in the fresh mine of a seed (what was there before anyone dug). */
 export const freshTile = (seed: number, c: number, r: number) => freshTiles(seed)[r * W + c];
 
-/**
- * The tiles of a mine that match `hit`, as alternating run lengths (no, yes, no, …) in varints.
- * A save then holds a few KB instead of the whole mine.
- */
-function encodeRuns(world: World, hit: (now: number, fresh: number) => boolean): string {
-  const base = freshTiles(world.seed), out: number[] = [];
-  const varint = (n: number) => {
-    while (n > 127) { out.push((n & 127) | 128); n >>>= 7; }
-    out.push(n);
-  };
-  let on = false, run = 0;
-  for (let i = 0; i < world.tiles.length; i++) {
-    const d = hit(world.tiles[i], base[i]);
-    if (d === on) run++;
-    else { varint(run); on = d; run = 1; }
+/** Run lengths (no, yes, no, …) written as varints. */
+class Runs {
+  private out: number[] = [];
+  private on = false;
+  private run = 0;
+  add(yes: boolean) {
+    if (yes === this.on) this.run++;
+    else { this.varint(this.run); this.on = yes; this.run = 1; }
   }
-  varint(run);
-  return toBase64(Uint8Array.from(out));
+  private varint(n: number) {
+    while (n > 127) { this.out.push((n & 127) | 128); n >>>= 7; }
+    this.out.push(n);
+  }
+  done(): string {
+    this.varint(this.run);
+    return toBase64(Uint8Array.from(this.out));
+  }
+}
+
+/**
+ * What changed in a mine compared with the fresh mine of its seed, in one pass: the tiles dug out,
+ * the support beams put down and the lava that flowed in, each as run lengths. A save then holds a few KB
+ * instead of the whole mine. The result is kept until the mine changes again, so saving twice costs nothing.
+ */
+export function encodeWorld(world: World): { dug: string; placed: string; lava: string } {
+  if (world.encoded?.version === world.version) return world.encoded.data;
+  const base = freshTiles(world.seed), tiles = world.tiles;
+  const dug = new Runs(), placed = new Runs(), lava = new Runs();
+  for (let i = 0; i < tiles.length; i++) {
+    const now = tiles[i], was = base[i];
+    dug.add(now === AIR && was !== AIR);
+    placed.add(now === SUPPORT && was !== SUPPORT);
+    lava.add(now === LAVA && was !== LAVA);
+  }
+  const data = { dug: dug.done(), placed: placed.done(), lava: lava.done() };
+  world.encoded = { version: world.version, data };
+  return data;
 }
 
 /** Fills every tile in the "yes" runs of `b64` with `tile`. */
 function decodeRuns(world: World, b64: string, tile: number) {
+  world.version++;
   const bytes = fromBase64(b64);
   let i = 0, pos = 0, on = false;
   while (i < bytes.length && pos < world.tiles.length) {
@@ -325,11 +345,7 @@ function decodeRuns(world: World, b64: string, tile: number) {
 }
 
 /** What you dug out, compared with the fresh mine from the same seed. */
-export const encodeDug = (world: World) => encodeRuns(world, (now, fresh) => now === AIR && fresh !== AIR);
-/** Support beams players put down (on open space or over lava). */
-export const encodePlaced = (world: World) => encodeRuns(world, (now, fresh) => now === SUPPORT && fresh !== SUPPORT);
-/** Lava that flowed into tunnels. */
-export const encodeLava = (world: World) => encodeRuns(world, (now, fresh) => now === LAVA && fresh !== LAVA);
+export const encodeDug = (world: World) => encodeWorld(world).dug;
 
 /** Rebuilds a mine from its seed plus the dug-out tiles (and placed beams and flowed lava) of a save. */
 export function decodeDug(seed: number, b64: string, placed?: string, lava?: string): World {
@@ -342,9 +358,13 @@ export function decodeDug(seed: number, b64: string, placed?: string, lava?: str
 
 export class World {
   readonly tiles: Uint8Array;
+  /** Goes up with every change, so an encoding of the mine can be reused until something changes. */
+  version = 0;
+  encoded: { version: number; data: { dug: string; placed: string; lava: string } } | null = null;
 
   constructor(readonly seed: number, data?: Uint8Array) {
-    this.tiles = data && data.length === W * H ? data : generate(seed);
+    // the fresh mine of a seed is generated once and kept (saving compares against it)
+    this.tiles = data && data.length === W * H ? data : freshTiles(seed).slice();
   }
 
   get(c: number, r: number): number {
@@ -354,7 +374,10 @@ export class World {
   }
 
   set(c: number, r: number, t: number) {
-    if (c >= 0 && c < W && r >= 0 && r < H) this.tiles[r * W + c] = t;
+    if (c >= 0 && c < W && r >= 0 && r < H && this.tiles[r * W + c] !== t) {
+      this.tiles[r * W + c] = t;
+      this.version++;
+    }
   }
 
   solid(c: number, r: number) {
