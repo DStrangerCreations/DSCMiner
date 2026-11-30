@@ -130,10 +130,10 @@ function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (!ui.isOpen()) {
-    const input = { dir: held.at(-1) ?? null, up: held.includes("up") };
+    const input = { dir: held.at(-1) ?? null };
     acc += dt;
     while (acc >= STEP) {
-      game.update(STEP, input);
+      game.update(STEP, [input]);
       acc -= STEP;
     }
     sinceLocal += dt;
