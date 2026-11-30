@@ -49,7 +49,7 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
   Prismarine another 25%, and once all six parts have at least one
   Prismarine upgrade the tank drives 1.2× as fast.
 - **Drill tiers:** the drill decides how deep you get. Topsoil and Clay Pits break with the stock drill; Stone Depths
-  needs at least Copper I, Granite Halls Iron I, Crystal Caves Gold I, Basalt Deep Emerald I and The Abyss Amethyst I.
+  needs at least Copper I, Granite Halls Iron I, Crystal Caves Gold I, Basalt Deep Emerald I, The Abyss Amethyst I and The Core Cobalt I.
   **Meteorite** (from the Crystal Caves down, worth about an emerald) only breaks with an Obsidian drill.
   The other upgrades are about staying alive down there.
 - **Skills** (Garage → Skills, €5,000 each): Turbo Boost (drive twice as fast), Scanner (a sonar pulse that shows
@@ -81,7 +81,13 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - **Out of fuel:** a tow truck brings you back to the garage; you lose your cargo and pay a fee.
 
 There is no gravity: the tank stays wherever you stop it.
-The mine is 128 tiles wide and 420 deep, with the shop platform in the middle.
+The mine is 178 tiles wide and 700 deep (7000 m), with the shop platform in the middle. The first version was 128 wide
+and 560 deep; that mine is still generated the same way and sits in the middle, so older saves keep their tunnels
+and simply move 25 columns to the right.
+
+**The Core** (from 5600 m, Cobalt drill): glowing magma rock, rivers of lava and much more heat, so Cooling really
+matters down there. Its treasure is **Sunstone** (€3,000, worth more than a diamond).
+
 All balance numbers (prices, wear, fuel, drill speed) live in `src/config.ts`.
 
 Progress is saved automatically in the browser (localStorage), or with Esc → Save game. When you open the game you

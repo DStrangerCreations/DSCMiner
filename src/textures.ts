@@ -2,7 +2,7 @@
 // Rock gets soft shading, cobbles and crystals; ores are outlined nuggets in the rock;
 // gems are cut stones (brilliant, step cut, cushion, crystal cluster).
 import { ITEMS, type ItemId } from "./items";
-import { BASALT, BEDROCK, CLAY, CONCRETE, DIRT, GRANITE, ORE0, ORES, STONE } from "./world";
+import { BASALT, BEDROCK, CLAY, CONCRETE, DIRT, GRANITE, MAGMA, ORE0, ORES, STONE } from "./world";
 import { rng } from "./util";
 
 const N = 16;
@@ -76,7 +76,7 @@ function smooth(R: () => number, cells = 4): number[] {
 
 const MAT_BASE: Record<number, string> = {
   [DIRT]: "#6b4a2f", [CLAY]: "#8c4f36", [STONE]: "#6a6e77", [GRANITE]: "#7b625e", [BASALT]: "#30333c",
-  [BEDROCK]: "#17181d", [CONCRETE]: "#8b8e95",
+  [BEDROCK]: "#17181d", [CONCRETE]: "#8b8e95", [MAGMA]: "#3b1a14",
 };
 
 /** Rounded stones with a lit top edge and a shadowed bottom edge (wraps around the tile edges). */
@@ -158,6 +158,19 @@ function paintMaterial(mat: number, seed: number): Pix {
       }
     }
     speck(p, R, "#464b57", 10);
+  } else if (mat === MAGMA) {
+    // dark cooled crust with glowing cracks running through it
+    cobbles(p, R, base, 4, 0.06);
+    for (let k = 0; k < 2; k++) {
+      let x = Math.floor(R() * N), y = Math.floor(R() * N);
+      for (let s = 0; s < 12; s++) {
+        p.set(x, y, s % 4 === 0 ? hex("#ffb347") : hex("#e0521c"));
+        const d = Math.floor(R() * 3);
+        x = (x + (d === 0 ? 1 : d === 1 ? N - 1 : 0)) % N;
+        y = (y + (d === 2 ? 1 : 0)) % N;
+      }
+    }
+    speck(p, R, "#ff7a2a", 4);
   } else if (mat === BEDROCK) {
     for (let k = 0; k < N; k += 5) for (let i = 0; i < N; i++) p.set((i + k) % N, i, tone(base, 0.12));
   } else if (mat === CONCRETE) {
@@ -294,6 +307,12 @@ function drawGem(p: Pix, id: ItemId, cx: number, cy: number, big: boolean) {
   else if (id === "ruby") brilliant(p, cx, cy, big ? 6 : 3, base);
   else if (id === "emerald") stepCut(p, cx, cy, big ? 6 : 3, big ? 4 : 2, base);
   else if (id === "sapphire") cushion(p, cx, cy, big ? 6 : 3, big ? 5 : 2.6, base);
+  else if (id === "sunstone") {
+    // a glowing cushion with a bright core
+    cushion(p, cx, cy, big ? 6 : 3.4, big ? 6 : 3.4, base);
+    p.set(cx, cy, [255, 246, 200]);
+    p.set(cx + 1, cy, tone(base, 0.6));
+  }
   else {
     const list: [number, number, number][] = big
       ? [[5, 5, 13], [8, 2, 13], [11, 6, 13]]
@@ -406,7 +425,7 @@ export function grassTex(v: number): HTMLCanvasElement {
 
 // ---------------------------------------------------------------- item icons
 
-const ROCK_MAT: Partial<Record<ItemId, number>> = { dirt: DIRT, clay: CLAY, stone: STONE, granite: GRANITE, basalt: BASALT };
+const ROCK_MAT: Partial<Record<ItemId, number>> = { dirt: DIRT, clay: CLAY, stone: STONE, granite: GRANITE, basalt: BASALT, magma: MAGMA };
 
 /** A loose chunk of rock (transparent around it), lit from the top left. */
 function lump(p: Pix, mat: number, seed: number) {

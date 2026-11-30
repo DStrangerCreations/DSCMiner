@@ -137,7 +137,7 @@ export const TOW_CABLE = { price: 800, fuel: 1.5 };
  * Gas: a pocket explodes when you drill it out: `first` damage, `more` for every other block of the
  * pocket that goes off with it, at most `max` (armor softens it).
  */
-export const HEAT = { from: 300, base: 0.35, perLayer: 1.5, lava: 8 };
+export const HEAT = { from: 300, base: 0.35, perLayer: 1.5, lava: 8, core: 1.6 };
 export const GAS_BLAST = { first: 25, more: 10, max: 45 };
 export const REPAIR_KIT_HULL = 50;
 export const JERRYCAN_FUEL = 0.25;

@@ -8,7 +8,7 @@ import {
 import { ACHIEVEMENTS, newStats, rewardOf, tiersReached, type AchievementDef, type Stats } from "./achievements";
 import { ITEMS, ITEM_ORDER, RELICS, type ItemId } from "./items";
 import {
-  AIR, BUILDINGS, FOSSIL, GAS, H, LAVA, LAYERS, METEORITE, ROCKS, SUPPORT, drillNeeded, isOre, decodeDug, encodeDug, encodePlaced, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable,
+  AIR, BUILDINGS, CORE, FOSSIL, GAS, H, LAVA, LAYERS, SIDE, METEORITE, ROCKS, SUPPORT, drillNeeded, isOre, decodeDug, encodeDug, encodePlaced, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable,
   hardnessOf, itemOf, layerOf, materialAt,
   type Building,
 } from "./world";
@@ -58,6 +58,8 @@ export interface SaveData {
   tow?: boolean;
   /** Upgrade level (0-3) of every skill: a shorter cooldown. */
   skillLevel?: Partial<Record<SkillId, number>>;
+  /** Width of the mine the save was made in; saves without it come from the first, 128-wide mine. */
+  w?: number;
 }
 /** One tank as it is saved. */
 /** A market contract: deliver `n` of `item` until the end of day `until` for `reward`. */
@@ -65,6 +67,7 @@ export interface Contract { item: ItemId; n: number; reward: number; until: numb
 /** How deep (rows below the surface) each ore starts, so contracts only ask for what you can find. */
 const ORE_FROM: Partial<Record<ItemId, number>> = {
   coal: 1, copper: 8, iron: 45, silver: 90, gold: 160, cobalt: 260, emerald: 120, amethyst: 190, sapphire: 250, ruby: 330, diamond: 400,
+  sunstone: CORE,
 };
 export const MAX_CONTRACTS = 3;
 /** An old miner's buried crate: at most this much money and this many items, of ore no better than gold. */
@@ -370,11 +373,14 @@ export class Game {
   }
 
   private load(s: SaveData) {
+    // a save from the first, narrower mine: everything moves SIDE columns to the right, into the middle
+    const legacy = typeof s.dug === "string" && s.w !== W;
+    if (legacy) s = widenSave(s, SIDE);
     const tiles = typeof s.world === "string" ? fromBase64(s.world) : null;
     // a save from an older, differently sized mine keeps its progress but gets a fresh mine
     const sameSize = typeof s.dug === "string" || tiles?.length === W * H;
     this.world = typeof s.dug === "string" && Number.isInteger(s.seed)
-      ? decodeDug(s.seed, s.dug, typeof s.placed === "string" ? s.placed : undefined)
+      ? decodeDug(s.seed, s.dug, typeof s.placed === "string" ? s.placed : undefined, legacy)
       : new World(sameSize ? s.seed : Math.floor(Math.random() * 2 ** 31), sameSize && tiles ? tiles : undefined);
     this.mode = s.mode === "creative" ? "creative" : "sandbox";
     this.prestige = Number.isInteger(s.prestige) && s.prestige! > 0 ? Math.min(99, s.prestige!) : 0;
@@ -421,7 +427,7 @@ export class Game {
     const local2 = this.players.find((p, i) => i > 0 && !p.remote);
     const mate = local2 ? this.tankSave(local2) : this.mateSave;
     return {
-      v: 2, seed: this.world.seed, money: this.money, levels: { ...this.levels }, slots: copy(p1.slots),
+      v: 2, w: W, seed: this.world.seed, money: this.money, levels: { ...this.levels }, slots: copy(p1.slots),
       fuel: p1.fuel, hull: p1.hull, x: p1.col, y: p1.row, dug: encodeDug(this.world), placed: encodePlaced(this.world),
       mode: this.mode, clock: this.clock, lastDeath: this.lastDeath, stats: structuredClone(this.stats), achieved: { ...this.achieved },
       led: this.led, boost: this.boostOwned, scanner: this.scannerOwned, overdrive: this.overdriveOwned, skillLevel: { ...this.skillLevel }, tow: this.towCable, beacons: this.beacons.map((b) => [b[0], b[1]] as [number, number]),
@@ -502,7 +508,7 @@ export class Game {
   /** Extra hull points lost per second to heat: deep down, and much more next to lava. Cooling reduces it. */
   get heatRate() {
     const d = this.depth - HEAT.from;
-    const deep = d >= 0 ? HEAT.base * Math.pow(HEAT.perLayer, d / 100) : 0;
+    const deep = (d >= 0 ? HEAT.base * Math.pow(HEAT.perLayer, d / 100) : 0) * (this.depth >= CORE ? HEAT.core : 1);
     return (deep + (this.nextToLava ? HEAT.lava : 0)) * heatFactor(this.levels.cooling);
   }
   /** Day number, starting at 1. */
@@ -1581,6 +1587,20 @@ function okBeacons(b: unknown): [number, number][] {
   if (!Array.isArray(b)) return [];
   return b.filter((x) => Array.isArray(x) && Number.isInteger(x[0]) && Number.isInteger(x[1]) && x[0] > 0 && x[0] < W - 1 && x[1] >= SURF && x[1] < H - 1)
     .slice(-BEACONS).map((x) => [x[0], x[1]] as [number, number]);
+}
+
+/** A save from the first, narrower mine, with every column moved `dx` to the right (the tanks, beacons, checkpoints, crates). */
+function widenSave(s: SaveData, dx: number): SaveData {
+  const col = (v: unknown) => (typeof v === "number" ? v + dx : v);
+  const pair = (p: unknown) => (Array.isArray(p) ? [col(p[0]), p[1]] : p);
+  const out: SaveData = { ...s, w: W, x: col(s.x) as number };
+  if (s.mate && typeof s.mate === "object") out.mate = { ...s.mate, x: col(s.mate.x) as number };
+  if (Array.isArray(s.beacons)) out.beacons = s.beacons.map(pair) as [number, number][];
+  if (s.checkpoints && typeof s.checkpoints === "object") {
+    out.checkpoints = Object.fromEntries(Object.entries(s.checkpoints).map(([k, v]) => [k, pair(v)])) as Record<number, [number, number]>;
+  }
+  if (Array.isArray(s.crates)) out.crates = s.crates.map((c) => (c && typeof c === "object" ? { ...c, c: col(c.c) as number } : c));
+  return out;
 }
 
 /** Skill levels from a save or the host: whole numbers from 0 to the top level. */

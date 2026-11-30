@@ -3,7 +3,7 @@
 export type ItemId =
   | "dirt" | "clay" | "stone" | "granite" | "basalt"
   | "coal" | "copper" | "iron" | "silver" | "gold" | "cobalt"
-  | "emerald" | "amethyst" | "sapphire" | "ruby" | "diamond" | "meteorite"
+  | "emerald" | "amethyst" | "sapphire" | "ruby" | "diamond" | "meteorite" | "sunstone" | "magma"
   | "teleport" | "repairkit" | "jerrycan" | "dynamite" | "beacon" | "support"
   | "ammonite" | "trilobite" | "oldpick" | "fossilbone" | "minerlamp" | "fossilskull" | "goldcoin" | "idol";
 
@@ -22,6 +22,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   stone: { name: "Stone", value: 2, color: "#7d8089", kind: "rock" },
   granite: { name: "Granite", value: 3, color: "#8e716c", kind: "rock" },
   basalt: { name: "Basalt", value: 5, color: "#3c3f4a", kind: "rock" },
+  magma: { name: "Magma Rock", value: 8, color: "#8a2e16", kind: "rock" },
   coal: { name: "Coal", value: 8, color: "#26262c", kind: "ore" },
   copper: { name: "Copper", value: 18, color: "#d9773a", kind: "ore" },
   iron: { name: "Iron", value: 35, color: "#c9a588", kind: "ore" },
@@ -33,6 +34,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   sapphire: { name: "Sapphire", value: 700, color: "#2348e0", kind: "gem" },
   ruby: { name: "Ruby", value: 1100, color: "#ff2d55", kind: "gem" },
   diamond: { name: "Diamond", value: 2000, color: "#c4f6ff", kind: "gem" },
+  sunstone: { name: "Sunstone", value: 3000, color: "#ff9a2a", kind: "gem" },
   meteorite: { name: "Meteorite", value: 260, color: "#8a6cff", kind: "ore" },
   ammonite: { name: "Ammonite", value: 900, color: "#d8b98a", kind: "relic" },
   trilobite: { name: "Trilobite", value: 1200, color: "#8f8270", kind: "relic" },
