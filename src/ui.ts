@@ -1,7 +1,7 @@
 // HUD and every screen: title, new game, pause menu, achievements, options, the four shops,
 // the inventory and the rescue screen. Plain DOM, re-rendered when something changes.
 import {
-  BOOST, FUEL, HULL, LED, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
+  BOOST, FUEL, HULL, LED, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, prismarineParts, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
   levelName, tierOf, upgradePrice, type UpgradeKey,
 } from "./config";
 import { ACHIEVEMENTS, type AchievementDef } from "./achievements";
@@ -529,6 +529,7 @@ export class UI {
 
   private garage(): string {
     const g = this.game;
+    const prism = prismarineParts(g.levels);
     const cards = UPGRADES.map((u) => {
       const lvl = g.levels[u.key];
       const maxed = lvl >= MAX_LEVEL;
@@ -542,7 +543,9 @@ export class UI {
           `<i class="pip${from + s < lvl ? " on" : ""}" style="--c:${TIER_COLORS[t]}"></i>`).join("")}</span>`;
       }).join("");
       const bonus = tierOf(lvl + 1) >= PRISMARINE || tierOf(lvl) >= PRISMARINE
-        ? `<div class="bonus">Prismarine bonus: your tank drives ${PRISMARINE_SPEED}× as fast${tierOf(lvl) >= PRISMARINE ? "" : " once a part reaches it"}.</div>` : "";
+        ? `<div class="bonus">${prism === 4
+            ? `Prismarine bonus active: your tank drives ${PRISMARINE_SPEED}× as fast.`
+            : `Prismarine bonus: ${PRISMARINE_SPEED}× driving speed once all four parts are Prismarine (${prism}/4).`}</div>` : "";
       const next = levelName(lvl + 1);
       const button = maxed
         ? `<button disabled>Maxed out</button>`

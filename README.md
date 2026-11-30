@@ -44,7 +44,8 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
   or right-click → Drop… to drop a number of them. On a phone a tap opens that menu.
 - **Upgrades**: Drill, Armor, Fuel Tank and Cargo Hold, going Copper → Iron → Gold → Emerald → Amethyst → Cobalt
   → Obsidian (3 upgrades per tier) → Prismarine (5 upgrades). Obsidian is 10% better than Cobalt at everything,
-  Prismarine another 25%, and once any part reaches Prismarine the tank drives 1.2× as fast.
+  Prismarine another 25%, and once all four parts have at least one
+  Prismarine upgrade the tank drives 1.2× as fast.
 - **Out of fuel:** a tow truck brings you back to the garage; you lose your cargo and pay a fee.
 
 There is no gravity: the tank stays wherever you stop it.

@@ -45,9 +45,11 @@ export const armorWear = per([1, 0.78, 0.6, 0.46, 0.35, 0.27, 0.2, 0.2 / OBS, 0.
 export const tankLiters = (l: number) => Math.round(per([12, 18, 26, 36, 50, 68, 90, 90 * OBS, 90 * OBS * PRISM])(l));
 /** How many items the cargo hold carries. */
 export const cargoSlots = (l: number) => Math.round(per([25, 40, 55, 70, 85, 100, 120, 120 * OBS, 120 * OBS * PRISM])(l));
-/** Prismarine's special bonus: as soon as any part reaches Prismarine, the tank drives 1.2× as fast. */
+/** Prismarine's special bonus: once every part has at least one Prismarine upgrade, the tank drives 1.2× as fast. */
 export const PRISMARINE_SPEED = 1.2;
-export const speedBonus = (levels: Levels) => (Object.values(levels).some((l) => tierOf(l) >= PRISMARINE) ? PRISMARINE_SPEED : 1);
+/** How many of the four parts have reached Prismarine. */
+export const prismarineParts = (levels: Levels) => Object.values(levels).filter((l) => tierOf(l) >= PRISMARINE).length;
+export const speedBonus = (levels: Levels) => (prismarineParts(levels) === Object.keys(levels).length ? PRISMARINE_SPEED : 1);
 
 const TIER_PRICE = [0, 150, 600, 2000, 6000, 16000, 40000, 100000, 250000];
 
