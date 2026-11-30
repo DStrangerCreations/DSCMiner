@@ -878,20 +878,37 @@ export class Renderer {
       g.lineTo(x + bw - ts * 0.05, ground - ts * 2.05);
       g.closePath();
       g.fill();
-      // the notice board with pinned papers
+      // the notice board: nearly the whole wall left of the door, full of pinned orders
+      const nbx = x + ts * 0.42, nby = ground - ts * 1.95, nbw = bw - ts * 1.95, nbh = ts * 1.6;
       g.fillStyle = "#c9a26a";
-      g.fillRect(x + ts * 0.5, ground - ts * 1.75, ts * 1.6, ts * 1.0);
+      g.fillRect(nbx, nby, nbw, nbh);
       g.strokeStyle = "#5a3e24";
-      g.lineWidth = ts * 0.06;
-      g.strokeRect(x + ts * 0.5, ground - ts * 1.75, ts * 1.6, ts * 1.0);
-      [[0.6, 1.62, "#f4efe2"], [1.05, 1.55, "#fff7c2"], [1.5, 1.65, "#f4efe2"], [0.75, 1.15, "#ffe0d6"], [1.3, 1.1, "#f4efe2"]].forEach(([px, py, col]) => {
-        g.fillStyle = col as string;
-        g.fillRect(x + ts * (px as number), ground - ts * (py as number), ts * 0.38, ts * 0.42);
-        g.fillStyle = "#c63d2f";
-        g.fillRect(x + ts * ((px as number) + 0.16), ground - ts * (py as number) - ts * 0.03, ts * 0.06, ts * 0.06);
-        g.fillStyle = "rgba(0,0,0,.35)";
-        for (let l = 0; l < 3; l++) g.fillRect(x + ts * ((px as number) + 0.05), ground - ts * ((py as number) - 0.12 - l * 0.09), ts * 0.28, ts * 0.025);
-      });
+      g.lineWidth = ts * 0.08;
+      g.strokeRect(nbx, nby, nbw, nbh);
+      // two rows of papers, each a little crooked, with a red pin and lines of writing
+      const cols = 5, pw = ts * 0.44, ph = ts * 0.56, colors = ["#f4efe2", "#fff7c2", "#ffe0d6", "#e8f1ff", "#f4efe2"];
+      for (let row = 0; row < 2; row++) {
+        for (let k = 0; k < cols; k++) {
+          const i = row * cols + k, tilt = ((i * 37) % 7 - 3) * 0.035;
+          const px = nbx + ts * 0.12 + (k * (nbw - ts * 0.24 - pw)) / (cols - 1) + ((i * 13) % 5 - 2) * ts * 0.012;
+          const py = nby + ts * 0.14 + row * ts * 0.74 + ((i * 7) % 3) * ts * 0.02;
+          g.save();
+          g.translate(px + pw / 2, py + ph / 2);
+          g.rotate(tilt);
+          g.fillStyle = "rgba(0,0,0,.18)";
+          g.fillRect(-pw / 2 + 2, -ph / 2 + 2, pw, ph);
+          g.fillStyle = colors[i % colors.length];
+          g.fillRect(-pw / 2, -ph / 2, pw, ph);
+          g.fillStyle = "rgba(0,0,0,.35)";
+          g.fillRect(-pw * 0.36, -ph * 0.3, pw * 0.72, ts * 0.04); // a heading
+          for (let l = 0; l < 4; l++) g.fillRect(-pw * 0.36, -ph * 0.12 + l * ts * 0.08, pw * (l === 3 ? 0.4 : 0.72), ts * 0.022);
+          g.fillStyle = i % 3 === 0 ? "#2f6b4f" : "#c63d2f";
+          g.beginPath();
+          g.arc(0, -ph / 2 + ts * 0.02, ts * 0.04, 0, Math.PI * 2);
+          g.fill();
+          g.restore();
+        }
+      }
       // the door and a bell
       g.fillStyle = "#3b2414";
       g.fillRect(x + bw - ts * 1.35, ground - ts * 1.45, ts * 0.85, ts * 1.45);
