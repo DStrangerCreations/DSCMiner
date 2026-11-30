@@ -606,7 +606,7 @@ export class UI {
     const keyOf = (i: number) => `<kbd>${esc(keyLabel(i ? keys.skill2 : keys.skill1))}</kbd>/<kbd class="pb">${i ? "RB" : "LB"}</kbd>`;
     const skillCard = (id: SkillId, color: string, price: number, buyAct: string, text: string) => {
       const owned = g.ownsSkill(id), slot = g.skills.indexOf(id);
-      const top = `<div class="card-top"><h3>${SKILL_INFO[id].icon} ${SKILL_INFO[id].name}</h3>
+      const top = `<div class="card-top"><h3><i class="sicon">${SKILL_INFO[id].icon}</i>${SKILL_INFO[id].name}</h3>
         <span class="tier" style="--c:${color}">${slot >= 0 ? `Active · Slot ${slot + 1}` : owned ? "Owned" : "Skill"}</span></div><p>${text}</p>`;
       if (!owned) {
         return `<div class="card skill">${top}
@@ -625,7 +625,7 @@ export class UI {
       return `<button class="card skill pick" data-act="pickskill" data-skill="${id}" style="--c:${color}">${top}<div class="pickhint">Click to make active</div></button>`;
     };
     const slotLine = `<div class="card slots-now"><h3>Your skill slots</h3>${g.skills.map((id, i) =>
-      `<div class="slotnow"><b>Slot ${i + 1}</b> ${keyOf(i)} <span>${id ? `${SKILL_INFO[id].icon} ${SKILL_INFO[id].name}` : "empty"}</span></div>`).join("")}
+      `<div class="slotnow"><b>Slot ${i + 1}</b> ${keyOf(i)} <span>${id ? `<i class="sicon">${SKILL_INFO[id].icon}</i>${SKILL_INFO[id].name}` : "empty"}</span></div>`).join("")}
       <p class="hint">You can have two skills ready at a time. Click a skill you own to make it active.</p></div>`;
     const skills = slotLine
       + skillCard("boost", "#ff8a1e", BOOST.price, "boost", `Drive twice as fast for ${BOOST.duration} s, once every ${BOOST.cooldown} s. Uses ${BOOST.fuel}× fuel while it burns.`)

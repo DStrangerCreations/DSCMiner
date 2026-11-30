@@ -103,7 +103,7 @@ export const SKILL_SLOTS = 2;
 export const SKILL_INFO: Record<SkillId, { name: string; short: string; icon: string }> = {
   boost: { name: "Turbo Boost", short: "Boost", icon: "🔥" },
   scanner: { name: "Scanner", short: "Scan", icon: "📡" },
-  overdrive: { name: "Overdrive Drill", short: "Overdrive", icon: "⚙" },
+  overdrive: { name: "Overdrive Drill", short: "Overdrive", icon: "⚙️" },
 };
 /** Scanner skill: a sonar pulse that shows ores, gems, gas and lava within `radius` tiles for a few seconds. */
 export const SCANNER = { price: 3500, duration: 4, cooldown: 25, radius: 8 };
