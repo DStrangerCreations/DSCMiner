@@ -1,12 +1,13 @@
-// Everything you can carry: dug-out rock, ores and gems, and tools bought at the market.
+// Everything you can carry: dug-out rock, ores and gems, rare fossils and relics, and tools bought at the market.
 
 export type ItemId =
   | "dirt" | "clay" | "stone" | "granite" | "basalt"
   | "coal" | "copper" | "iron" | "silver" | "gold" | "cobalt"
   | "emerald" | "amethyst" | "sapphire" | "ruby" | "diamond"
-  | "teleport" | "repairkit" | "jerrycan" | "dynamite" | "beacon" | "support";
+  | "teleport" | "repairkit" | "jerrycan" | "dynamite" | "beacon" | "support"
+  | "ammonite" | "trilobite" | "oldpick" | "fossilbone" | "minerlamp" | "fossilskull" | "goldcoin" | "idol";
 
-export type ItemKind = "rock" | "ore" | "gem" | "tool";
+export type ItemKind = "rock" | "ore" | "gem" | "relic" | "tool";
 
 export interface ItemDef {
   name: string;
@@ -32,6 +33,14 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   sapphire: { name: "Sapphire", value: 700, color: "#2348e0", kind: "gem" },
   ruby: { name: "Ruby", value: 1100, color: "#ff2d55", kind: "gem" },
   diamond: { name: "Diamond", value: 2000, color: "#c4f6ff", kind: "gem" },
+  ammonite: { name: "Ammonite", value: 900, color: "#d8b98a", kind: "relic" },
+  trilobite: { name: "Trilobite", value: 1200, color: "#8f8270", kind: "relic" },
+  oldpick: { name: "Old Pickaxe", value: 1500, color: "#9aa3ad", kind: "relic" },
+  fossilbone: { name: "Dino Bone", value: 2500, color: "#efe3c8", kind: "relic" },
+  minerlamp: { name: "Miner's Lamp", value: 3000, color: "#e0a83a", kind: "relic" },
+  fossilskull: { name: "Raptor Skull", value: 6000, color: "#f2e8d2", kind: "relic" },
+  goldcoin: { name: "Ancient Coin", value: 8000, color: "#ffcf3a", kind: "relic" },
+  idol: { name: "Golden Idol", value: 20000, color: "#f5b80f", kind: "relic" },
   teleport: { name: "Teleport Home", value: 0, color: "#7c5cff", kind: "tool" },
   repairkit: { name: "Repair Kit", value: 0, color: "#4caf50", kind: "tool" },
   jerrycan: { name: "Jerrycan", value: 0, color: "#c0392b", kind: "tool" },
@@ -42,5 +51,13 @@ export const ITEMS: Record<ItemId, ItemDef> = {
 
 /** Display order: cheap rock first, rare gems after, tools last. */
 export const ITEM_ORDER = Object.keys(ITEMS) as ItemId[];
+/** Fossils and relics, and from how deep (rows below the surface) each one can turn up. Deeper ones are rarer. */
+export const RELICS: { id: ItemId; from: number; weight: number }[] = [
+  { id: "ammonite", from: 50, weight: 10 }, { id: "trilobite", from: 100, weight: 8 }, { id: "oldpick", from: 100, weight: 7 },
+  { id: "fossilbone", from: 150, weight: 6 }, { id: "minerlamp", from: 200, weight: 5 }, { id: "fossilskull", from: 250, weight: 4 },
+  { id: "goldcoin", from: 350, weight: 3 }, { id: "idol", from: 450, weight: 2 },
+];
+/** Chance that a broken block of rock hides a fossil or relic. */
+export const RELIC_CHANCE = 0.004;
 /** Ores and gems: these count for "ores mined" and each has its own collector achievement. */
 export const ORE_IDS = ITEM_ORDER.filter((id) => ITEMS[id].kind === "ore" || ITEMS[id].kind === "gem");

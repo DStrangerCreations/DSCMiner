@@ -1,7 +1,8 @@
 // Sound, made in the browser (Web Audio): no sound files, so the game stays small and works offline.
 // - The tank: a diesel engine that idles, revs up while driving (more with the boost) and gets a
 //   grinding drill on top while drilling.
-// - Music: a calm loop in A minor (pads, bass, a soft arpeggio and light percussion).
+// - Music: on the title screen a stately march in D minor with a trumpet-like tune; while playing a calm
+//   loop in A minor (pads, bass, a soft arpeggio and light percussion). Switching fades from one to the other.
 // Browsers only allow sound after the player has clicked or pressed something, so it starts then.
 import { settings } from "./settings";
 
@@ -16,18 +17,46 @@ export interface EngineState {
   overdrive: boolean;
 }
 
-const BPM = 84;
-const STEP = 60 / BPM / 4; // a sixteenth note
-/** The chords, one bar each: Am, F, C, G, then Am, F, G, E. Notes as MIDI numbers. */
-const CHORDS = [
-  [57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62],
-  [57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 56, 59],
-];
-/** Which chord tone the arpeggio plays on each sixteenth (-1 = rest), two patterns that take turns. */
-const ARPS = [
-  [0, -1, 1, -1, 2, -1, 1, -1, 0, -1, 2, 1, -1, 2, -1, -1],
-  [2, -1, 1, 0, -1, -1, 1, -1, 2, -1, -1, 1, 0, -1, 1, -1],
-];
+export type TrackName = "title" | "game";
+
+interface Track {
+  bpm: number;
+  /** One chord per bar, as MIDI note numbers. */
+  chords: number[][];
+  /** Which chord tone the arpeggio plays on each sixteenth (-1 = rest); patterns take turns per bar. */
+  arps: number[][];
+  /** A melody: one note per quarter (null = rest, 0 = hold the last note), four per bar. */
+  lead?: (number | null)[];
+  /** A snare on beats 2 and 4 (a march), and how loud the pads are. */
+  snare: boolean;
+  pad: number;
+}
+
+const TRACKS: Record<TrackName, Track> = {
+  // while playing: Am, F, C, G, then Am, F, G, E
+  game: {
+    bpm: 84,
+    chords: [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62], [57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 56, 59]],
+    arps: [
+      [0, -1, 1, -1, 2, -1, 1, -1, 0, -1, 2, 1, -1, 2, -1, -1],
+      [2, -1, 1, 0, -1, -1, 1, -1, 2, -1, -1, 1, 0, -1, 1, -1],
+    ],
+    snare: false,
+    pad: 0.05,
+  },
+  // the title screen: a march in D minor, Dm Bb F C | Dm Gm A A
+  title: {
+    bpm: 100,
+    chords: [[62, 65, 69], [58, 62, 65], [53, 57, 60], [60, 64, 67], [62, 65, 69], [55, 58, 62], [57, 61, 64], [57, 61, 64]],
+    arps: [[0, -1, -1, -1, 2, -1, -1, -1, 1, -1, -1, -1, 2, -1, -1, -1]],
+    lead: [
+      74, 77, 81, 77, 74, 70, 74, 77, 72, 77, 81, 84, 79, 76, 72, null,
+      74, 77, 81, 86, 82, 79, 74, 79, 76, 73, 76, 81, 81, 0, 0, null,
+    ],
+    snare: true,
+    pad: 0.04,
+  },
+};
 const hz = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12);
 /** Volume sliders feel more even when squared. */
 const curve = (v: number) => v * v;
@@ -43,6 +72,24 @@ class Sound {
   } | null = null;
   private nextStep = 0;
   private step = 0;
+  private track: TrackName = "title";
+  private get T() { return TRACKS[this.track]; }
+  private get STEP() { return 60 / this.T.bpm / 4; }
+
+  /** Switches the music: the old song fades out and the new one starts from its first bar. */
+  setTrack(name: TrackName) {
+    if (name === this.track) return;
+    this.track = name;
+    this.step = 0;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime, g = this.music.gain, v = curve(settings.music) * 1.6;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(0, t + 0.25);
+    g.linearRampToValueAtTime(v, t + 1.2);
+    this.nextStep = t + 0.35;
+  }
 
   constructor() {
     // the first click, key or touch unlocks sound
@@ -92,7 +139,7 @@ class Sound {
     const out = limiter;
     // a little echo gives the music some room
     const delay = ctx.createDelay(1), feedback = ctx.createGain(), wet = ctx.createGain();
-    delay.delayTime.value = STEP * 3;
+    delay.delayTime.value = 0.53;
     feedback.gain.value = 0.28;
     wet.gain.value = 0.22;
     this.music.connect(out);
@@ -187,23 +234,59 @@ class Sound {
     if (this.nextStep < ctx.currentTime - 0.5) this.nextStep = ctx.currentTime + 0.05; // after a pause
     while (this.nextStep < ctx.currentTime + 0.25) {
       this.playStep(this.step, this.nextStep);
-      this.nextStep += STEP;
-      this.step = (this.step + 1) % (16 * CHORDS.length * 2);
+      this.nextStep += this.STEP;
+      this.step = (this.step + 1) % (16 * this.T.chords.length * 2);
     }
   }
 
   private playStep(step: number, t: number) {
-    const bar = Math.floor(step / 16) % CHORDS.length, s = step % 16, chord = CHORDS[bar];
-    const round = Math.floor(step / (16 * CHORDS.length)); // the second time round the arpeggio goes up an octave
+    const T = this.T, STEP = this.STEP;
+    const bar = Math.floor(step / 16) % T.chords.length, s = step % 16, chord = T.chords[bar];
+    const round = Math.floor(step / (16 * T.chords.length)); // the second time round the arpeggio goes up an octave
     if (s === 0) {
       // the pad: the whole chord, slowly swelling for a bar
-      for (const n of chord) this.pad(hz(n), t, STEP * 16);
+      for (const n of chord) this.pad(hz(n), t, STEP * 16, T.pad);
     }
     if (s === 0 || s === 8) this.bass(hz(chord[0] - 24), t, STEP * (s === 0 ? 6 : 4));
-    const a = ARPS[bar % 2][s];
-    if (a >= 0) this.pluck(hz(chord[a] + 12 + (round ? 12 : 0) * (bar % 4 === 3 ? 0 : 1)), t);
+    const a = T.arps[bar % T.arps.length][s];
+    if (a >= 0) this.pluck(hz(chord[a] + 12 + (round && bar % 4 !== 3 ? 12 : 0)), t);
+    if (T.lead && s % 4 === 0) {
+      // the tune: a quarter note, held on while the next ones are 0
+      const i = (bar * 4 + s / 4) % T.lead.length, n = T.lead[i];
+      if (n) {
+        let len = 1;
+        while (T.lead[(i + len) % T.lead.length] === 0) len++;
+        this.lead(hz(n), t, STEP * 4 * len);
+      }
+    }
     if (s === 0 || s === 8) this.kick(t);
-    if (s % 4 === 2) this.hat(t);
+    if (T.snare ? s === 4 || s === 12 : s % 4 === 2) (T.snare ? this.snare(t) : this.hat(t));
+  }
+
+  /** A brassy melody voice: a sawtooth with a little vibrato through a soft filter. */
+  private lead(f: number, t: number, len: number) {
+    const o = this.voice("sawtooth", f, t, 0.03, len * 0.7, len * 0.4, 0.07, 1500);
+    const ctx = this.ctx!, lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lfo.frequency.value = 5.5;
+    depth.gain.value = 4;
+    lfo.connect(depth).connect(o.detune);
+    lfo.start(t);
+    lfo.stop(t + len * 1.2 + 0.1);
+  }
+
+  /** A marching snare: a burst of filtered noise. */
+  private snare(t: number) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise;
+    bp.type = "bandpass";
+    bp.frequency.value = 2200;
+    bp.Q.value = 0.8;
+    g.gain.setValueAtTime(0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    src.connect(bp).connect(g).connect(this.music);
+    src.start(t, Math.random());
+    src.stop(t + 0.16);
   }
 
   private voice(type: OscillatorType, f: number, t: number, attack: number, hold: number, release: number, peak: number, cutoff = 2400) {
@@ -223,10 +306,10 @@ class Sound {
     return o;
   }
 
-  private pad(f: number, t: number, len: number) {
+  private pad(f: number, t: number, len: number, peak: number) {
     // two slightly detuned voices make it shimmer
-    this.voice("triangle", f, t, len * 0.35, len * 0.35, len * 0.5, 0.05, 1200).detune.value = -6;
-    this.voice("triangle", f, t, len * 0.35, len * 0.35, len * 0.5, 0.05, 1200).detune.value = 6;
+    this.voice("triangle", f, t, len * 0.35, len * 0.35, len * 0.5, peak, 1200).detune.value = -6;
+    this.voice("triangle", f, t, len * 0.35, len * 0.35, len * 0.5, peak, 1200).detune.value = 6;
   }
 
   private bass(f: number, t: number, len: number) {

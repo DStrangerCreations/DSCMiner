@@ -455,3 +455,17 @@ kbd.py { background: #e8a700; color: #1a1300; }
 .acc-center { min-height: 318px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
 .acc-center .hint { max-width: 420px; margin: 0; }
 .acc-center .acc-row { display: flex; justify-content: center; }
+
+/* achievements: the reward of the next tier, and pictures for fossils and relics */
+.ach .reward { display: block; margin-top: 4px; font-style: normal; font-size: 11px; font-weight: 800; color: #ffd21f; }
+.ach.has-pic { position: relative; padding-left: 56px; }
+.ach .relic { position: absolute; left: 10px; top: 50%; translate: 0 -50%; width: 36px; height: 36px; background-size: cover; image-rendering: pixelated; }
+.ach .relic.unknown { filter: brightness(0) opacity(.45); }
+
+/* contracts: a little count on the tab */
+.tabs .tab .count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 4px; padding: 0 5px;
+  border-radius: 999px; font-size: 11px; background: #ffd21f; color: #1a1300; }
+
+/* prestige: a gold card across the top of the upgrades */
+.cards .card.prestige { grid-column: 1 / -1; border-color: #ffd21f; background: linear-gradient(135deg, #3a2f10, var(--card) 60%); }
+.cards .card.prestige h3 { color: #ffd21f; }

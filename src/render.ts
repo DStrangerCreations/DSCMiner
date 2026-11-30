@@ -134,7 +134,7 @@ export class Renderer {
     this.sky(game, camX, camY);
     this.tiles(game, camX, camY);
     for (const b of BUILDINGS) this.building(b, b.c0 * ts - camX, SURF * ts - camY, game.nightness);
-    for (const c of game.crates) this.crate(c.c * ts - camX, c.r * ts - camY);
+    for (const c of game.crates) this.crate(c.c * ts - camX, c.r * ts - camY, !!c.money, game.time);
     game.beacons.forEach(([bc, br]) => this.beacon(bc * ts - camX, br * ts - camY, game.time));
 
     for (const p of game.particles) {
@@ -178,6 +178,7 @@ export class Renderer {
 
     this.darkness(game, camX, camY, spots);
     game.players.forEach((t, i) => { if (t.scanTime > 0 && !t.remote) this.scan(game, i, camX, camY); });
+    if (game.glint) this.glint(game, camX, camY);
 
     if (tags) {
       // P1 / P2 over each tank, so you can tell them apart
@@ -311,6 +312,32 @@ export class Renderer {
     g.globalAlpha = 1;
   }
 
+  /** A glinting vein: its ores show through the dark with sparkles twinkling on them. */
+  private glint(game: Game, camX: number, camY: number) {
+    const { g, ts } = this, gl = game.glint!;
+    const fade = Math.min(1, (gl.until - game.time) / 2);
+    for (const key of gl.tiles) {
+      const c = key % W, r = Math.floor(key / W), tile = game.world.get(c, r);
+      if (!isOre(tile)) continue;
+      const sx = c * ts - camX, sy = r * ts - camY;
+      if (sx < -ts || sy < -ts || sx > this.w || sy > this.h) continue;
+      const v = ((Math.imul(c, 73856093) ^ Math.imul(r, 19349663)) >>> 0) & 3;
+      g.globalAlpha = 0.85 * fade;
+      g.drawImage(oreTex(tile, materialAt(r), v), sx, sy, ts, ts);
+      // three sparkles per tile, each twinkling on its own beat
+      for (let k = 0; k < 3; k++) {
+        const ph = game.time * 3 + key * 0.37 + k * 2.1, a = Math.max(0, Math.sin(ph));
+        if (a < 0.2) continue;
+        const px = sx + ts * (0.2 + ((key * 7 + k * 13) % 10) / 16), py = sy + ts * (0.2 + ((key * 3 + k * 11) % 10) / 16), z = ts * 0.12 * a;
+        g.globalAlpha = a * fade;
+        g.fillStyle = "#fffbe0";
+        g.fillRect(px - z, py - 1, z * 2, 2);
+        g.fillRect(px - 1, py - z, 2, z * 2);
+      }
+    }
+    g.globalAlpha = 1;
+  }
+
   /** A lift beacon: a little post with a blinking orange lamp. */
   private beacon(x: number, y: number, time: number) {
     const { g, ts } = this;
@@ -326,30 +353,86 @@ export class Renderer {
     g.fill();
   }
 
-  /** A wooden crate with your lost cargo in it. */
-  private crate(x: number, y: number) {
-    const { g, ts } = this;
-    if (x < -ts || y < -ts || x > this.w || y > this.h) return;
-    const p = ts * 0.15, s = ts - p * 2;
-    g.fillStyle = "#8a5a2e";
-    g.fillRect(x + p, y + p, s, s);
-    g.fillStyle = "#6b4321";
-    for (let i = 1; i < 3; i++) g.fillRect(x + p, y + p + (s * i) / 3 - 1, s, 2);
-    g.fillStyle = "#b07a42";
-    g.fillRect(x + p, y + p, s, ts * 0.06);
-    g.strokeStyle = "#4a2d14";
-    g.lineWidth = Math.max(2, ts * 0.05);
-    g.strokeRect(x + p, y + p, s, s);
+  /**
+   * A treasure chest: planks, a rounded lid, gold bands and a lock. Your lost cargo is in a plain one; an old
+   * miner's chest (`rich`) has gold peeking out from under the lid and twinkles.
+   */
+  private crate(x: number, y: number, rich: boolean, time: number) {
+    const { g, ts: u } = this;
+    if (x < -u || y < -u || x > this.w || y > this.h) return;
+    const X = (f: number) => x + f * u, Y = (f: number) => y + f * u;
+    const outline = "#3a210f", wood = "#9a5f2c", woodDark = "#7a4620", gold = "#e8b53a", goldLit = "#ffe08a";
+    const lw = Math.max(1.5, u * 0.035);
+    // shadow on the floor
+    g.fillStyle = "rgba(0,0,0,.35)";
     g.beginPath();
-    g.moveTo(x + p, y + p);
-    g.lineTo(x + p + s, y + p + s);
+    g.ellipse(X(0.5), Y(0.9), u * 0.4, u * 0.06, 0, 0, Math.PI * 2);
+    g.fill();
+    // the box, with planks
+    g.fillStyle = wood;
+    g.fillRect(X(0.12), Y(0.48), u * 0.76, u * 0.4);
+    g.fillStyle = woodDark;
+    for (const f of [0.61, 0.74]) g.fillRect(X(0.12), Y(f), u * 0.76, Math.max(1, u * 0.025));
+    // the rounded lid
+    g.beginPath();
+    g.moveTo(X(0.12), Y(0.48));
+    g.lineTo(X(0.12), Y(0.36));
+    g.quadraticCurveTo(X(0.12), Y(0.16), X(0.5), Y(0.16));
+    g.quadraticCurveTo(X(0.88), Y(0.16), X(0.88), Y(0.36));
+    g.lineTo(X(0.88), Y(0.48));
+    g.closePath();
+    const lid = g.createLinearGradient(0, Y(0.16), 0, Y(0.48));
+    lid.addColorStop(0, "#b8783c");
+    lid.addColorStop(1, woodDark);
+    g.fillStyle = lid;
+    g.fill();
+    g.strokeStyle = outline;
+    g.lineWidth = lw;
     g.stroke();
-    g.fillStyle = "#ffd21f";
-    g.font = `900 ${Math.round(ts * 0.36)}px system-ui`;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText("!", x + ts / 2, y + ts / 2 + 1);
-    g.textBaseline = "alphabetic";
+    g.strokeRect(X(0.12), Y(0.48), u * 0.76, u * 0.4);
+    // gold: the rim between lid and box, two bands over the top, and corner caps
+    g.fillStyle = gold;
+    g.fillRect(X(0.1), Y(0.455), u * 0.8, u * 0.055);
+    for (const f of [0.25, 0.69]) {
+      g.fillStyle = gold;
+      g.fillRect(X(f), Y(0.2), u * 0.07, u * 0.68);
+      g.fillStyle = goldLit;
+      g.fillRect(X(f), Y(0.2), u * 0.022, u * 0.68);
+    }
+    g.fillStyle = goldLit;
+    g.fillRect(X(0.1), Y(0.455), u * 0.8, u * 0.015);
+    // the lock with a keyhole
+    g.fillStyle = gold;
+    g.beginPath();
+    g.roundRect(X(0.42), Y(0.43), u * 0.16, u * 0.17, u * 0.03);
+    g.fill();
+    g.strokeStyle = outline;
+    g.lineWidth = lw * 0.8;
+    g.stroke();
+    g.fillStyle = "#2a1a0c";
+    g.beginPath();
+    g.arc(X(0.5), Y(0.5), u * 0.025, 0, Math.PI * 2);
+    g.fill();
+    g.fillRect(X(0.49), Y(0.5), u * 0.02, u * 0.06);
+    if (rich) {
+      // gold coins peeking out under the lid, and twinkles
+      g.fillStyle = "#ffd21f";
+      for (const f of [0.18, 0.36, 0.62, 0.8]) {
+        g.beginPath();
+        g.ellipse(X(f), Y(0.45), u * 0.045, u * 0.025, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+      for (let k = 0; k < 3; k++) {
+        const a = Math.max(0, Math.sin(time * 3 + k * 2.1));
+        if (a < 0.25) continue;
+        const px = X([0.22, 0.7, 0.86][k]), py = Y([0.22, 0.14, 0.38][k]), z = u * 0.1 * a;
+        g.globalAlpha = a;
+        g.fillStyle = "#fffbe0";
+        g.fillRect(px - z, py - 1, z * 2, 2);
+        g.fillRect(px - 1, py - z, 2, z * 2);
+      }
+      g.globalAlpha = 1;
+    }
   }
 
   // ---------------------------------------------------------------- the shops, in a 1940s style
@@ -646,6 +729,7 @@ export class Renderer {
     }
     // lava glows, and so do the lift beacons
     for (const [lx, ly] of this.lava) light(lx, ly, ts * 1.8, 0.8);
+    for (const k of game.crates) light(k.c * ts - camX + ts / 2, k.r * ts - camY + ts / 2, ts * 1.4, k.money ? 0.8 : 0.5);
     for (const [bc, br] of game.beacons) light(bc * ts - camX + ts / 2, br * ts - camY + ts * 0.3, ts * 1.6, 0.7);
     if (game.nightness > 0) {
       // the shops light up the platform at night

@@ -22,7 +22,7 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - `I`: inventory · `E`: use a shop on the surface · `Esc`: menu (Resume, Save game, Options)
 - Every key can be rebound in Esc → Options, and the zoom level can be changed there too.
   Both are remembered in the browser.
-- **Sound:** a diesel engine that revs with your tank (and a grinding drill) plus a calm background tune, both
+- **Sound:** a diesel engine that revs with your tank (and a grinding drill) plus music (a march on the title screen, a calm tune while you play), all
   made in the browser (Web Audio, no sound files). Esc → Options has a volume slider for the music and the engine.
 - **Controller:** left stick or d-pad drives, `A` uses a shop, `X` opens the inventory, `LB` / `RB` use skill slot 1 / 2,
   `Start` opens the menu. In menus the d-pad moves, `A` selects and `B` goes back.
@@ -60,6 +60,15 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
   the open spot in front of you, also over lava), the LED light and the Tow Cable.
 - **Tow cable (co-op):** stand next to a teammate who ran out of fuel and press Use; they follow you on the cable
   until you reach the surface.
+- **Contracts** (Market → Contracts): every morning up to three orders like "deliver 20 iron within 2 days", paying
+  well above the market price.
+- **Random events** while you're underground: a vein of ore starts to glint (double ore for a while), or an old
+  miner's crate with money is buried nearby (crates glow in the dark).
+- **Fossils and relics:** rare finds in ordinary rock, rarer and more valuable the deeper you dig. Sell them, and
+  collect them all in Achievements → Fossils & relics.
+- **Achievements pay:** every achievement tier gives money; the reward of the next tier is shown on each card.
+- **Prestige (New Game+):** once every part is Prismarine, the Garage offers a prestige: a new mine and a fresh start,
+  with +10% on everything you earn per prestige level (★ next to the logo). Unlocked paint colours stay.
 - **Out of fuel:** a tow truck brings you back to the garage; you lose your cargo and pay a fee.
 
 There is no gravity: the tank stays wherever you stop it.

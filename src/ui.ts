@@ -101,11 +101,13 @@ export class UI {
   /** A controller was used last: show controller buttons and a focus ring. */
   private padMode = false;
   /** The tab the market shows. */
-  private marketTab: "buy" | "sell" | "teleports" = "sell";
+  private marketTab: "buy" | "sell" | "contracts" | "teleports" = "sell";
   /** The tab the garage shows. */
   private garageTab: "upgrades" | "skills" = "upgrades";
   /** The tab the options show. */
   private optionsTab: (typeof OPTION_TABS)[number] = "display";
+  /** The prestige button was pressed once: the next press really starts over. */
+  private confirmPrestige = false;
   /** A skill waiting for the player to choose which active skill it replaces. */
   private swapSkill: SkillId | null = null;
   /** The room code typed on the co-op screen. */
@@ -282,6 +284,7 @@ export class UI {
     if (why) this.rescueWhy = why;
     this.player = Math.min(player, this.game.players.length - 1);
     this.swapSkill = null;
+    this.confirmPrestige = false;
     if (kind === "market" && this.kind !== "market") {
       this.marketTab = this.game.as(this.player, () => this.game.counts().some(([id]) => ITEMS[id].kind !== "tool")) ? "sell" : "buy";
     }
@@ -339,9 +342,9 @@ export class UI {
     this.renderMeter();
   }
 
-  achievement(a: AchievementDef, tier: number) {
+  achievement(a: AchievementDef, tier: number, reward = 0) {
     const roman = a.tiers.length > 1 ? ` ${["I", "II", "III", "IV", "V"][tier - 1]}` : "";
-    this.toast(`★ Achievement: ${a.name}${roman}`, "ach");
+    this.toast(`★ Achievement: ${a.name}${roman}${reward ? ` · +${money(reward)}` : ""}`, "ach");
   }
 
   private refreshHint() {
@@ -410,7 +413,7 @@ export class UI {
       if (prop === "text") el.textContent = value;
       else el.style.width = value;
     };
-    set("mode", g.creative ? "Creative" : "");
+    set("mode", g.creative ? "Creative" : g.prestige ? `★${g.prestige}` : "");
     set("money", g.creative ? "€∞" : money(g.money));
     set("day", `${g.day}`);
     set("clock", `${g.nightness > 0.5 ? "☾" : "☀"} ${g.clockText}`);
@@ -638,9 +641,17 @@ export class UI {
     const tab = this.garageTab;
     const tabs = (["upgrades", "skills"] as const).map((t) =>
       `<button class="tab${t === tab ? " on" : ""}" data-act="gtab" data-tab="${t}">${t === "upgrades" ? "Upgrades" : "Skills"}</button>`).join("");
+    // New Game+: shown once every part is Prismarine (only the host decides in an online game)
+    const next = g.prestige + 1;
+    const prestige = g.canPrestige && g.me === 0 ? `<div class="card prestige">
+        <div class="card-top"><h3>★ Prestige</h3><span class="tier" style="--c:#ffd21f">New Game+</span></div>
+        <p>Every part is Prismarine! Start over in a brand new mine as <b>★${next}</b>: everything you earn is worth <b>+${next * 10}%</b>
+        for good. Your money, upgrades, skills and items start over; your paint colours stay.</p>
+        <button class="buy ${this.confirmPrestige ? "danger" : ""}" data-act="prestige">${this.confirmPrestige ? "Sure? This starts a new mine" : `Prestige to ★${next}`}</button>
+      </div>` : "";
     return `<nav class="tabs" role="tablist">${tabs}</nav>
       <div class="garage"><div class="show"><canvas class="preview"></canvas>${repair}</div>
-      <div class="cards">${tab === "upgrades" ? cards : skills}</div></div>`;
+      <div class="cards">${tab === "upgrades" ? prestige + cards : skills}</div></div>`;
   }
 
   private drawPreview(c: HTMLCanvasElement) {
@@ -663,8 +674,10 @@ export class UI {
   private market(): string {
     const g = this.game;
     const tab = this.marketTab;
-    const tabs = (["buy", "sell", "teleports"] as const).map((t) =>
-      `<button class="tab${t === tab ? " on" : ""}" data-act="mtab" data-tab="${t}">${t === "buy" ? "Buy" : t === "sell" ? "Sell" : "Teleports"}</button>`).join("");
+    const names = { buy: "Buy", sell: "Sell", contracts: "Contracts", teleports: "Teleports" } as const;
+    const open = g.contracts.filter((c) => c.until >= g.day).length;
+    const tabs = (["buy", "sell", "contracts", "teleports"] as const).map((t) =>
+      `<button class="tab${t === tab ? " on" : ""}" data-act="mtab" data-tab="${t}">${names[t]}${t === "contracts" && open ? ` <span class="count">${open}</span>` : ""}</button>`).join("");
     let body = "";
     if (tab === "sell") {
       const counts = g.counts().filter(([id]) => ITEMS[id].kind !== "tool");
@@ -679,6 +692,16 @@ export class UI {
           }).join("")}</tbody></table>
           <div class="foot"><button class="primary" data-act="sellall" ${total ? "" : "disabled"}>Sell everything · ${money(total)}</button></div>`
         : `<p class="empty">Nothing to sell. Go dig something up!</p>`;
+    } else if (tab === "contracts") {
+      const rows = g.contracts.map((c, i) => {
+        const def = ITEMS[c.item], have = g.count(c.item), left = c.until - g.day;
+        const when = left <= 0 ? "Last day today" : left === 1 ? "Until tomorrow" : `${left} more days`;
+        return `<div class="buyrow contract"><i class="icon" style="background-image:url(${itemIcon(c.item)})"></i>
+          <div><b>Deliver ${c.n}× ${def.name}</b><small>${when} · you have ${have} / ${c.n} · the market pays ${money(c.n * def.value)}</small></div>
+          <button class="${have >= c.n ? "primary" : ""}" data-act="deliver" data-i="${i}" ${have >= c.n ? "" : "disabled"}>${money(Math.round(c.reward * g.moneyMult))}</button></div>`;
+      }).join("");
+      body = `<p class="lead">Deliver what they ask before the time runs out, for much more than the market pays. New contracts arrive every morning.</p>
+        ${rows || `<p class="empty">No contracts right now. Come back tomorrow morning.</p>`}`;
     } else if (tab === "buy") {
       const full = g.carried >= g.cargoCap;
       const row = (icon: string, name: string, info: string, button: string, have = "") =>
@@ -716,7 +739,7 @@ export class UI {
   /** LB / RB on a controller: the previous or next tab of the market or the garage. */
   padShoulder(step: number) {
     const next = <T,>(order: readonly T[], cur: T) => order[(order.indexOf(cur) + step + order.length) % order.length];
-    if (this.kind === "market") this.marketTab = next(["buy", "sell", "teleports"] as const, this.marketTab);
+    if (this.kind === "market") this.marketTab = next(["buy", "sell", "contracts", "teleports"] as const, this.marketTab);
     else if (this.kind === "garage") this.garageTab = next(["upgrades", "skills"] as const, this.garageTab);
     else if (this.kind === "options" && !this.capture) this.optionsTab = next(OPTION_TABS, this.optionsTab);
     else return;
@@ -851,9 +874,14 @@ export class UI {
       const next = a.tiers[Math.min(n, a.tiers.length - 1)];
       const fmt = (x: number) => (a.money ? money(x) : Number.isInteger(x) ? x.toLocaleString("en-US") : x.toFixed(1));
       const stars = a.tiers.map((_, i) => `<i class="${i < n ? "on" : ""}">★</i>`).join("");
-      return `<div class="ach${done ? " done" : n ? " part" : ""}"><div class="ach-top"><b>${a.name}</b><span class="stars">${stars}</span></div>
-        <small>${done ? `Complete · ${fmt(v)} ${a.money ? "" : a.unit}` : `${fmt(Math.min(v, next))} / ${fmt(next)} ${a.money ? a.unit : a.unit}`}</small>
-        <div class="track"><i style="width:${done ? 100 : Math.min(100, (v / next) * 100)}%"></i></div></div>`;
+      // what the next tier pays (prestige included)
+      const reward = done ? "" : `<em class="reward">Reward ${money(Math.round(a.reward(n + 1) * g.moneyMult))}</em>`;
+      // fossils and relics show their picture once found, a silhouette before
+      const pic = a.item ? `<i class="relic${n ? "" : " unknown"}" style="background-image:url(${itemIcon(a.item)})"></i>` : "";
+      const name = a.item && !n ? "???" : a.name;
+      return `<div class="ach${done ? " done" : n ? " part" : ""}${a.item ? " has-pic" : ""}">${pic}<div class="ach-top"><b>${name}</b><span class="stars">${stars}</span></div>
+        <small>${done ? `Complete · ${fmt(v)} ${a.money ? "" : a.unit}` : `${fmt(Math.min(v, next))} / ${fmt(next)} ${a.unit}`}</small>
+        <div class="track"><i style="width:${done ? 100 : Math.min(100, (v / next) * 100)}%"></i></div>${reward}</div>`;
     };
     const group = (id: AchievementDef["group"], title: string) =>
       `<h3 class="sub">${title}</h3><div class="achs">${ACHIEVEMENTS.filter((a) => a.group === id).map(card).join("")}</div>`;
@@ -861,7 +889,7 @@ export class UI {
         <div><small>Most earned</small><b>${money(hs.earned)}</b></div><div><small>Longest run</small><b>${hs.days} days</b></div>
         <div><small>Most ores</small><b>${hs.ores.toLocaleString("en-US")}</b></div></div>
       <p class="hint">${g.creative ? "This is a creative run: it doesn't earn achievements or high scores." : "Achievements count for this run; high scores are your best sandbox runs."}</p>
-      ${group("general", "General")}${group("explorer", "Explorer")}${group("collector", "Collector")}
+      ${group("general", "General")}${group("explorer", "Explorer")}${group("relics", "Fossils &amp; relics")}${group("collector", "Collector")}
       <div class="foot"><button class="primary" data-act="menu">Back</button></div>`;
   }
 
@@ -1123,6 +1151,17 @@ export class UI {
         }
         break;
       }
+      case "prestige":
+        if (!this.confirmPrestige) { this.confirmPrestige = true; break; }
+        this.confirmPrestige = false;
+        if (g.doPrestige()) {
+          this.close();
+          this.refreshHint();
+          this.toast(`★${g.prestige} Prestige! A new mine, and +${g.prestige * 10}% on everything you earn.`, "ach");
+          this.save("manual");
+          return;
+        }
+        break;
       case "pickskill": {
         const id = btn.dataset.skill as SkillId, free = g.skills.indexOf(null);
         if (free >= 0) {
@@ -1152,7 +1191,12 @@ export class UI {
       case "sell": if (id) { this.toast(`Sold for ${money(g.sell(id))}`, "good"); this.save("shop"); } break;
       case "sellall": this.toast(`Sold everything for ${money(g.sell())}`, "good"); this.save("shop"); break;
       case "tool": if (g.buyTool(btn.dataset.id as ToolId)) { this.toast(`Bought a ${ITEMS[btn.dataset.id as ItemId].name}`, "good"); this.save("shop"); } break;
-      case "mtab": this.marketTab = btn.dataset.tab as "buy" | "sell" | "teleports"; break;
+      case "mtab": this.marketTab = btn.dataset.tab as "buy" | "sell" | "contracts" | "teleports"; break;
+      case "deliver": {
+        const pay = g.deliverContract(Number(btn.dataset.i));
+        if (pay) { this.toast(`Contract delivered: +${money(pay)}`, "good"); this.save("shop"); }
+        break;
+      }
       case "otab": this.optionsTab = btn.dataset.tab as (typeof OPTION_TABS)[number]; this.capture = null; break;
       case "gtab": this.garageTab = btn.dataset.tab as "upgrades" | "skills"; this.swapSkill = null; break;
       case "towcable": if (g.buyTowCable()) { this.toast("Tow cable bought: pull a stranded teammate up with Use.", "good"); this.save("shop"); } break;

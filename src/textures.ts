@@ -444,6 +444,44 @@ function toolIcon(p: Pix, id: ItemId) {
   }
 }
 
+/** Fossils and relics: a shell, a trilobite, a pickaxe, a bone, a lamp, a skull, a coin and an idol. */
+function relicIcon(p: Pix, id: ItemId) {
+  const c = hex(ITEMS[id].color), dark = tone(c, -0.55);
+  const lit = (x: number, y: number) => tone(c, (8 - x + 8 - y) * 0.03);
+  if (id === "ammonite") {
+    shape(p, (x, y) => (x - 7.5) ** 2 + (y - 8) ** 2 <= 40, lit, dark);
+    // the spiral
+    for (let a = 0; a < Math.PI * 5; a += 0.15) {
+      const r = 0.9 + a * 0.36;
+      p.set(Math.round(7.5 + Math.cos(a) * r), Math.round(8 + Math.sin(a) * r), dark);
+    }
+  } else if (id === "trilobite") {
+    shape(p, (x, y) => ((x - 7.5) / 5) ** 2 + ((y - 8) / 6.5) ** 2 <= 1, (x, y) => (y % 2 === 0 ? tone(c, -0.2) : lit(x, y)), dark);
+    for (let y = 4; y < 14; y++) { p.set(5, y, dark); p.set(10, y, dark); }
+  } else if (id === "oldpick") {
+    shape(p, (x, y) => Math.abs(x + y - 16) <= 1 && x >= 4 && x <= 13, () => hex("#8a5a2e"), null); // handle
+    shape(p, (x, y) => y >= 2 && y <= 4 && x >= 1 && x <= 12 && Math.abs(x - 6.5) + (y - 2) * 2 <= 7, (x) => tone(c, (6 - x) * 0.04), dark);
+  } else if (id === "fossilbone") {
+    shape(p, (x, y) => (Math.abs(x - y) <= 1 && x >= 3 && x <= 12) || (x - 3) ** 2 + (y - 2) ** 2 <= 3 || (x - 2) ** 2 + (y - 4) ** 2 <= 3
+      || (x - 13) ** 2 + (y - 11) ** 2 <= 3 || (x - 11) ** 2 + (y - 13) ** 2 <= 3, lit, dark);
+  } else if (id === "minerlamp") {
+    shape(p, (x, y) => x >= 4 && x <= 11 && y >= 4 && y <= 13, (x, y) => (x >= 6 && x <= 9 && y >= 6 && y <= 11 ? hex("#fff1a8") : lit(x, y)), dark);
+    shape(p, (x, y) => y >= 1 && y <= 3 && x >= 6 && x <= 9 && !(y === 2 && x >= 7 && x <= 8), () => dark, null);
+  } else if (id === "fossilskull") {
+    shape(p, (x, y) => ((x - 7.5) / 6.5) ** 2 + ((y - 6.5) / 5) ** 2 <= 1 || (x >= 4 && x <= 11 && y >= 9 && y <= 13), lit, dark);
+    for (const [x, y] of [[5, 6], [6, 6], [9, 6], [10, 6], [5, 7], [10, 7]] as const) p.set(x, y, hex("#2a2018"));
+    for (let x = 5; x <= 10; x += 1) if (x % 2) p.set(x, 12, hex("#2a2018"));
+  } else if (id === "goldcoin") {
+    shape(p, (x, y) => (x - 7.5) ** 2 + (y - 7.5) ** 2 <= 42, lit, dark);
+    shape(p, (x, y) => (x - 7.5) ** 2 + (y - 7.5) ** 2 <= 14 && (x - 7.5) ** 2 + (y - 7.5) ** 2 >= 6, () => tone(c, -0.3), null);
+  } else {
+    // a little golden figure with a red gem
+    shape(p, (x, y) => (x - 7.5) ** 2 + (y - 3.5) ** 2 <= 6 || (x >= 5 && x <= 10 && y >= 6 && y <= 12) || (y >= 12 && y <= 14 && x >= 3 && x <= 12), lit, dark);
+    p.set(7, 8, hex("#ff2d55"));
+    p.set(8, 8, hex("#ff2d55"));
+  }
+}
+
 const icons = new Map<ItemId, string>();
 
 /** Data URL of a 16×16 icon: rock and ore as a loose chunk, gems as a cut stone without rock. */
@@ -454,6 +492,7 @@ export function itemIcon(id: ItemId): string {
     const kind = ITEMS[id].kind;
     if (kind === "gem") drawGem(p, id, 8, id === "amethyst" ? 8 : 6, true);
     else if (kind === "tool") toolIcon(p, id);
+    else if (kind === "relic") relicIcon(p, id);
     else if (kind === "rock") lump(p, ROCK_MAT[id]!, 11);
     else {
       lump(p, STONE, 23);

@@ -58,7 +58,7 @@ const net: Net = new Net(game, {
     ui.close();
   },
   layer: (l) => ui.announce(l),
-  achievement: (a, tier) => ui.achievement(a, tier),
+  achievement: (a, tier, reward) => ui.achievement(a, tier, reward),
   stranded: (why) => ui.open("rescue", why, game.me),
 });
 
@@ -144,9 +144,9 @@ game.onLayer = (layer) => {
   ui.announce(layer);
   net.toGuest("layer", { l: layer });
 };
-game.onAchievement = (a, tier) => {
-  ui.achievement(a, tier);
-  net.toGuest("ach", { id: a.id, tier });
+game.onAchievement = (a, tier, reward) => {
+  ui.achievement(a, tier, reward);
+  net.toGuest("ach", { id: a.id, tier, reward });
 };
 controls.onPadMode = (on) => ui.setPadMode(on);
 
@@ -275,6 +275,8 @@ let sinceCloud = 0;
 
 function frame(now: number) {
   controls.poll(now, padHandlers);
+  // the title screen has its own song; the game song stops when you go back to the main menu
+  sound.setTrack(ui.coveredByTitle ? "title" : "game");
   sound.tick();
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;

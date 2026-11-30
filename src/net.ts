@@ -38,6 +38,7 @@ const COMMANDS: Record<string, (a: unknown[]) => unknown[] | null> = {
   buyBoost: () => [],
   tryBoost: () => [],
   tryScan: () => [],
+  deliverContract: (a) => (isInt(a[0], 0, 2) ? [a[0]] : null),
   equipSkill: (a) => (isInt(a[0], 0, SKILL_SLOTS - 1) && (a[1] === null || SKILL_IDS.includes(a[1] as SkillId)) ? [a[0], a[1]] : null),
   tryOverdrive: () => [],
   buyScanner: () => [],
@@ -68,7 +69,7 @@ export interface NetHooks {
   leaveGuest: () => void;
   /** Guest: a layer reached for the first time, an achievement, or your tank got stuck. */
   layer: (l: number) => void;
-  achievement: (a: AchievementDef, tier: number) => void;
+  achievement: (a: AchievementDef, tier: number, reward: number) => void;
   stranded: (why: "fuel" | "hull") => void;
 }
 
@@ -290,12 +291,13 @@ export class Net {
     const g = this.game;
     const s = g.toSave();
     const shared = JSON.stringify({
-      money: s.money, levels: s.levels, clock: Math.floor(s.clock ?? 0), led: s.led, boost: s.boost, scanner: s.scanner, overdrive: s.overdrive, paints: s.paints, tow: s.tow, beacons: s.beacons,
-      checkpoints: s.checkpoints, crates: s.crates, stats: { layers: g.stats.layers, deepest: g.stats.deepest },
+      money: s.money, levels: s.levels, clock: Math.floor(s.clock ?? 0), led: s.led, boost: s.boost, scanner: s.scanner, overdrive: s.overdrive, paints: s.paints, tow: s.tow, beacons: s.beacons, contracts: s.contracts, prestige: s.prestige,
+      checkpoints: s.checkpoints, crates: s.crates, stats: { layers: g.stats.layers, deepest: g.stats.deepest, found: g.stats.found },
     });
     const msg: Record<string, unknown> = {
       t: "s", tanks: [g.netTank(0), g.netTank(1)], clock: g.clock,
       cracks: [...g.cracks].map(([k, c]) => [k, Math.round(c.p * 100) / 100]),
+      glint: g.glint ? { tiles: g.glint.tiles, left: g.glint.until - g.time } : null,
     };
     // the shared part (money, crates, …) only when it changed
     if (shared !== this.lastShared) {
@@ -338,6 +340,9 @@ export class Net {
         if (g.me !== 1) return;
         if (Array.isArray(m.tanks)) m.tanks.slice(0, 2).forEach((t, i) => g.applyNetTank(i, t));
         if (typeof m.clock === "number" && Number.isFinite(m.clock)) g.clock = m.clock;
+        const gl = m.glint as { tiles?: unknown; left?: unknown } | null;
+        g.glint = gl && Array.isArray(gl.tiles) && typeof gl.left === "number"
+          ? { tiles: gl.tiles.filter((k): k is number => isInt(k, 0, W * H - 1)).slice(0, 12), until: g.time + Math.min(60, gl.left) } : null;
         if (m.shared && typeof m.shared === "object") g.applyShared(m.shared as Partial<SaveData>);
         if (Array.isArray(m.tiles)) {
           // only digging (air) and support beams can change a tile
@@ -368,7 +373,7 @@ export class Net {
         return;
       case "ach": {
         const a = ACHIEVEMENTS.find((x) => x.id === m.id);
-        if (a && isInt(m.tier, 1, a.tiers.length)) this.hooks.achievement(a, m.tier);
+        if (a && isInt(m.tier, 1, a.tiers.length)) this.hooks.achievement(a, m.tier, isInt(m.reward, 0, 1e9) ? m.reward : 0);
         return;
       }
       case "stranded":

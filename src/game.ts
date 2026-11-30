@@ -2,13 +2,13 @@
 // The tank moves one tile at a time in four directions and turns to face where it goes.
 import {
   BEACONS, BOOST, CRACK_HEAL, OVERDRIVE, SCANNER, SKILL_IDS, SKILL_SLOTS, type SkillId, DAY, DYNAMITE, FUEL, GAS_BLAST, HEAT, HULL, JERRYCAN_FUEL, LED, MAX_LEVEL, PHYS, REPAIR_KIT_HULL,
-  START_MONEY, STEPS, TOOL_PRICE, TOW_CABLE, UPGRADES, armorWear, cargoSlots, drillPower, enginePower, heatFactor, speedBonus, tankLiters,
+  PRISMARINE, START_MONEY, STEPS, tierOf, TOOL_PRICE, TOW_CABLE, UPGRADES, armorWear, cargoSlots, drillPower, enginePower, heatFactor, speedBonus, tankLiters,
   upgradePrice, type Levels, type UpgradeKey,
 } from "./config";
 import { ACHIEVEMENTS, newStats, tiersReached, type AchievementDef, type Stats } from "./achievements";
-import { ITEMS, ITEM_ORDER, type ItemId } from "./items";
+import { ITEMS, ITEM_ORDER, RELICS, RELIC_CHANCE, type ItemId } from "./items";
 import {
-  AIR, BUILDINGS, GAS, H, LAVA, LAYERS, SUPPORT, decodeDug, encodeDug, encodePlaced, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable,
+  AIR, BUILDINGS, GAS, H, LAVA, LAYERS, SUPPORT, isOre, decodeDug, encodeDug, encodePlaced, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable,
   hardnessOf, itemOf, layerOf, materialAt,
   type Building,
 } from "./world";
@@ -27,7 +27,7 @@ export interface Floater { x: number; y: number; text: string; color: string; li
 /** One inventory slot: a stack of the same item. */
 export interface Stack { id: ItemId; n: number }
 /** Cargo left behind where the tank was destroyed or towed away; drive over it to pick it up again. */
-export interface Crate { c: number; r: number; slots: (Stack | null)[] }
+export interface Crate { c: number; r: number; slots: (Stack | null)[]; money?: number }
 /** Stack slots in the inventory (3 rows of 10). How much you can carry is counted in items, not stacks. */
 export const STACK_SLOTS = 30;
 export type ToolId = keyof typeof TOOL_PRICE;
@@ -45,6 +45,11 @@ export interface SaveData {
   mate?: TankSave;
   /** Player 1's skill slots. */
   skills?: (SkillId | null)[];
+  /** New Game+ level. */
+  prestige?: number;
+  /** Open market contracts, and the day they were last topped up. */
+  contracts?: Contract[];
+  contractDay?: number;
   /** Support beams players put down, like `dug`. */
   placed?: string;
   /** Lift beacons placed by the players: their own teleport points. */
@@ -53,6 +58,14 @@ export interface SaveData {
   tow?: boolean;
 }
 /** One tank as it is saved. */
+/** A market contract: deliver `n` of `item` until the end of day `until` for `reward`. */
+export interface Contract { item: ItemId; n: number; reward: number; until: number }
+/** How deep (rows below the surface) each ore starts, so contracts only ask for what you can find. */
+const ORE_FROM: Partial<Record<ItemId, number>> = {
+  coal: 1, copper: 8, iron: 45, silver: 90, gold: 160, cobalt: 260, emerald: 120, amethyst: 190, sapphire: 250, ruby: 330, diamond: 400,
+};
+export const MAX_CONTRACTS = 3;
+
 export interface TankSave { x: number; y: number; fuel: number; hull: number; slots: (Stack | null)[]; paint: Paintjob; skills?: (SkillId | null)[] }
 export interface Move { dc: number; dr: number; p: number }
 export interface Dig { c: number; r: number; dir: Dir }
@@ -141,6 +154,8 @@ export class Game {
   achieved: Record<string, number> = {};
   led = false;
   boostOwned = false;
+  /** New Game+ level: every prestige adds 10% to everything you earn. Kept when you prestige. */
+  prestige = 0;
   scannerOwned = false;
   overdriveOwned = false;
   towCable = false;
@@ -148,6 +163,13 @@ export class Game {
   beacons: [number, number][] = [];
   checkpoints: Record<number, [number, number]> = {};
   crates: Crate[] = [];
+  contracts: Contract[] = [];
+  /** A glinting vein (random event): these tiles give double ore until `until` (in game time). */
+  glint: { tiles: number[]; until: number } | null = null;
+  /** Seconds of play underground until the next random event. */
+  private eventTimer = 180 + Math.random() * 180;
+  /** The day the contracts were last topped up (new ones arrive every morning). */
+  private contractDay = 0;
   /** Colours unlocked at the paint shop (shared); each tank has its own paint job. */
   paints: string[] = [];
   private achieveTimer = 0;
@@ -155,7 +177,7 @@ export class Game {
   onToast: (msg: string, tone?: Tone, player?: number) => void = () => {};
   onStranded: (why: "fuel" | "hull", player: number) => void = () => {};
   onLayer: (index: number, player: number) => void = () => {};
-  onAchievement: (a: AchievementDef, tier: number) => void = () => {};
+  onAchievement: (a: AchievementDef, tier: number, reward: number) => void = () => {};
 
   constructor(save?: SaveData | null) {
     if (save) this.load(save);
@@ -230,6 +252,7 @@ export class Game {
   reset(mode: Mode = "sandbox", seed = Math.floor(Math.random() * 2 ** 31)) {
     this.world = new World(seed);
     this.mode = mode;
+    this.prestige = 0;
     this.money = mode === "creative" ? 1e9 : START_MONEY;
     this.levels = { drill: 0, engine: 0, armor: 0, tank: 0, cargo: 0, cooling: 0 };
     // everyone who is playing starts over with a new tank
@@ -248,6 +271,8 @@ export class Game {
     this.beacons = [];
     this.checkpoints = {};
     this.crates = [];
+    this.contracts = [];
+    this.contractDay = 0;
     this.paints = PAINTS.filter((p) => p.price === 0).map((p) => p.id);
     this.cracks.clear();
     this.players.forEach((_, i) => this.as(i, () => this.toSpawn(i ? SPAWN_COL - 2 : SPAWN_COL)));
@@ -343,6 +368,7 @@ export class Game {
       ? decodeDug(s.seed, s.dug, typeof s.placed === "string" ? s.placed : undefined)
       : new World(sameSize ? s.seed : Math.floor(Math.random() * 2 ** 31), sameSize && tiles ? tiles : undefined);
     this.mode = s.mode === "creative" ? "creative" : "sandbox";
+    this.prestige = Number.isInteger(s.prestige) && s.prestige! > 0 ? Math.min(99, s.prestige!) : 0;
     this.money = Number.isFinite(s.money) ? Math.max(0, s.money) : START_MONEY;
     const l: Partial<Levels> = s.levels ?? {};
     // version 1 had 6 levels per part; now every tier takes 3 upgrades
@@ -366,6 +392,8 @@ export class Game {
     this.beacons = sameSize ? okBeacons(s.beacons) : [];
     this.checkpoints = sameSize ? { ...(s.checkpoints ?? {}) } : {};
     this.crates = sameSize ? okCrates(s.crates) : [];
+    this.contracts = okContracts(s.contracts);
+    this.contractDay = Number.isInteger(s.contractDay) ? s.contractDay! : 0;
     this.paints = [...new Set([...(Array.isArray(s.paints) ? s.paints : []), ...PAINTS.filter((p) => p.price === 0).map((p) => p.id)])]
       .filter((id) => paintById(id));
     this.paint = okPaint(s.paint);
@@ -389,7 +417,8 @@ export class Game {
       led: this.led, boost: this.boostOwned, scanner: this.scannerOwned, overdrive: this.overdriveOwned, tow: this.towCable, beacons: this.beacons.map((b) => [b[0], b[1]] as [number, number]),
       checkpoints: { ...this.checkpoints },
       crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: copy(c.slots) })),
-      paint: { ...p1.paint }, paints: [...this.paints], skills: [...p1.skills], savedAt: Date.now(),
+      paint: { ...p1.paint }, paints: [...this.paints], skills: [...p1.skills],
+      contracts: this.contracts.map((c) => ({ ...c })), contractDay: this.contractDay, prestige: this.prestige, savedAt: Date.now(),
       ...(mate ? { mate } : {}),
     };
   }
@@ -411,6 +440,7 @@ export class Game {
     this.overdriveOwned = !!s.overdrive;
     this.towCable = !!s.tow;
     this.beacons = okBeacons(s.beacons);
+    this.prestige = Math.floor(num(s.prestige, 0, 99, this.prestige));
     if (Array.isArray(s.paints)) this.paints = s.paints.filter((id) => typeof id === "string" && paintById(id));
     if (s.checkpoints && typeof s.checkpoints === "object") {
       const cp: Record<number, [number, number]> = {};
@@ -420,10 +450,16 @@ export class Game {
       this.checkpoints = cp;
     }
     this.crates = okCrates(s.crates);
+    if (Array.isArray(s.contracts)) this.contracts = okContracts(s.contracts);
     if (s.stats && typeof s.stats === "object") {
       const st = s.stats;
       this.stats.layers = Array.isArray(st.layers) ? st.layers.filter((x) => Number.isInteger(x) && x in LAYERS) : this.stats.layers;
       this.stats.deepest = num(st.deepest, 0, H, this.stats.deepest);
+      if (st.found && typeof st.found === "object") {
+        const found: Partial<Record<ItemId, number>> = {};
+        for (const { id } of RELICS) if (Number.isFinite(st.found[id])) found[id] = Math.max(0, Math.floor(st.found[id]!));
+        this.stats.found = found;
+      }
     }
   }
 
@@ -505,6 +541,13 @@ export class Game {
     this.healCracks(dt);
 
     if (!puppet) {
+      if (this.day !== this.contractDay) this.newContracts();
+      if (this.glint && this.time > this.glint.until) this.glint = null;
+      const under = this.players.findIndex((p, i) => !p.stranded && this.as(i, () => this.underground));
+      if (under >= 0 && !this.creative && (this.eventTimer -= dt) <= 0) {
+        this.eventTimer = 180 + Math.random() * 180;
+        this.as(under, () => this.randomEvent());
+      }
       this.achieveTimer -= dt;
       if (this.achieveTimer <= 0) {
         this.achieveTimer = 1;
@@ -753,6 +796,11 @@ export class Game {
       this.mined(itemOf(t), d.c + 0.5, d.r + 0.3);
       this.dig = null;
       if (t === GAS) this.blast(d.c, d.r, "gas");
+      if (this.glint?.tiles.includes(key) && isOre(t)) {
+        this.mined(itemOf(t), d.c + 0.5, d.r);
+        this.addFloater({ x: d.c + 0.5, y: d.r - 0.2, text: "×2", color: "#fff3b0", life: 1.4 });
+        this.glint.tiles = this.glint.tiles.filter((k) => k !== key);
+      }
       if (!this.stranded) this.startMove(dc, dr); // drive into the hole
     } else this.cracks.set(key, { p, t: this.time });
   }
@@ -899,6 +947,7 @@ export class Game {
       this.stats.ores++;
       this.stats.mined[item] = (this.stats.mined[item] ?? 0) + 1;
     }
+    if (def.kind === "rock") this.maybeRelic(x, y);
     if (this.carried >= this.cargoCap) {
       if (this.time - this.warned.full > 2.5) {
         this.warned.full = this.time;
@@ -915,7 +964,23 @@ export class Game {
     this.log?.floaters.push({ ...f });
   }
 
-  /** Reports achievement tiers reached since the last check. */
+  /** Once in a while a broken block of rock hides a fossil or relic; deeper finds are rarer and worth more. */
+  private maybeRelic(x: number, y: number) {
+    if (Math.random() > RELIC_CHANCE) return;
+    const can = RELICS.filter((r) => this.depth >= r.from);
+    if (!can.length) return;
+    let pick = Math.random() * can.reduce((n, r) => n + r.weight, 0);
+    const r = can.find((c) => (pick -= c.weight) < 0) ?? can[0];
+    // a find always fits, even in a full cargo hold
+    this.addItem(r.id);
+    this.stats.found[r.id] = (this.stats.found[r.id] ?? 0) + 1;
+    const def = ITEMS[r.id];
+    this.addFloater({ x, y: y - 0.3, text: `★ ${def.name}!`, color: def.color, life: 2.4 });
+    this.toast(`You found a rare ${def.name}! Sell it at the Market or keep it.`, "good");
+    this.checkAchievements();
+  }
+
+  /** Reports achievement tiers reached since the last check, and pays their rewards. */
   checkAchievements() {
     if (this.creative) return; // creative runs don't count
     for (const a of ACHIEVEMENTS) {
@@ -923,10 +988,121 @@ export class Game {
       const had = this.achieved[a.id] ?? 0;
       if (n > had) {
         this.achieved[a.id] = n;
-        this.onAchievement(a, n);
+        let reward = 0;
+        for (let t = had + 1; t <= n; t++) reward += a.reward(t);
+        reward = Math.round(reward * this.moneyMult);
+        this.money += reward;
+        this.onAchievement(a, n, reward);
       }
     }
   }
+
+  /** Something happens nearby: a vein of ore starts to glint, or you hear an old miner's crate. */
+  private randomEvent() {
+    if (Math.random() < 0.5 && this.glintVein()) return;
+    if (!this.buryCrate()) this.glintVein();
+  }
+
+  /** The ores closest to the tank (within 8 tiles) glint for 40 seconds and give double. */
+  private glintVein(): boolean {
+    const near: [number, number][] = [];
+    for (let r = this.row - 8; r <= this.row + 8; r++) {
+      for (let c = this.col - 8; c <= this.col + 8; c++) {
+        if (isOre(this.world.get(c, r))) near.push([r * W + c, Math.hypot(c - this.col, r - this.row)]);
+      }
+    }
+    if (!near.length) return false;
+    near.sort((a, b) => a[1] - b[1]);
+    this.glint = { tiles: near.slice(0, 6).map((n) => n[0]), until: this.time + 40 };
+    this.toast("A rich vein glints nearby! Its ore gives double for a while.", "good");
+    return true;
+  }
+
+  /** An old miner's crate is buried 5-12 tiles away: some money and a handful of ore. */
+  private buryCrate(): boolean {
+    for (let tries = 0; tries < 30; tries++) {
+      const a = Math.random() * Math.PI * 2, d = 5 + Math.random() * 7;
+      const c = Math.round(this.col + Math.cos(a) * d), r = Math.round(this.row + Math.sin(a) * d);
+      const t = this.world.get(c, r);
+      if (r < SURF + 2 || c < 1 || c > W - 2 || r > H - 2 || !(t === AIR || (diggable(t) && t !== GAS))) continue;
+      if (this.crates.some((k) => k.c === c && k.r === r)) continue;
+      if (t !== AIR) this.setTile(c, r, AIR);
+      // ore from around this depth
+      const ores = (Object.keys(ORE_FROM) as ItemId[]).filter((id) => ORE_FROM[id]! <= Math.max(1, r - SURF));
+      const id = ores[Math.floor(Math.random() * ores.length)] ?? "coal";
+      const slots = emptySlots();
+      slots[0] = { id, n: 2 + Math.floor(Math.random() * 4) };
+      this.crates.push({ c, r, slots, money: Math.round((150 + (r - SURF) * 6) / 10) * 10 });
+      this.toast("You hear a rattle… an old miner's crate is buried nearby. Look for the glow!", "good");
+      return true;
+    }
+    return false;
+  }
+
+  /** A new day: contracts that ran out go, and new ones fill the list up to three. */
+  private newContracts() {
+    const first = this.contractDay === 0;
+    this.contractDay = this.day;
+    this.contracts = this.contracts.filter((c) => c.until >= this.day);
+    // only ores you can reach (or almost): cheap ones in big numbers, rare ones a few at a time
+    const can = (Object.keys(ORE_FROM) as ItemId[]).filter((id) => ORE_FROM[id]! <= this.stats.deepest + 30);
+    let added = 0;
+    while (this.contracts.length < MAX_CONTRACTS && can.length) {
+      const item = can[Math.floor(Math.random() * can.length)];
+      if (this.contracts.some((c) => c.item === item)) {
+        if (can.length <= this.contracts.length) break;
+        continue;
+      }
+      const value = ITEMS[item].value;
+      // never more than fits in the cargo hold
+      const most = Math.max(2, Math.floor(this.cargoCap * 0.8));
+      const n = Math.max(2, Math.min(40, most, Math.round(160 / Math.sqrt(value) * (0.8 + Math.random() * 0.4))));
+      const reward = Math.round((n * value * (1.6 + Math.random() * 0.6)) / 10) * 10;
+      this.contracts.push({ item, n, reward, until: this.day + Math.floor(Math.random() * 3) });
+      added++;
+    }
+    if (added && !first) this.onToast("New contracts at the Market!", "good");
+  }
+
+  /** Delivers contract i from the current tank's cargo. Returns the money paid, or 0. */
+  deliverContract(i: number): number {
+    const c = this.contracts[i];
+    if (!c || c.until < this.day || this.count(c.item) < c.n) return 0;
+    let left = c.n;
+    for (let k = 0; k < this.slots.length && left > 0; k++) {
+      const st = this.slots[k];
+      if (st?.id !== c.item) continue;
+      const take = Math.min(left, st.n);
+      st.n -= take;
+      left -= take;
+      if (st.n <= 0) this.slots[k] = null;
+    }
+    const pay = Math.round(c.reward * this.moneyMult);
+    this.money += pay;
+    this.stats.earned += pay;
+    this.stats.contracts++;
+    this.contracts.splice(i, 1);
+    this.checkAchievements();
+    return pay;
+  }
+
+  /** Every part has reached Prismarine: you may start over with a prestige level (not in creative). */
+  get canPrestige() {
+    return !this.creative && UPGRADES.every((u) => tierOf(this.levels[u.key]) >= PRISMARINE);
+  }
+
+  /** New Game+: a new mine and a fresh start, one prestige level higher; unlocked paints stay. */
+  doPrestige(): boolean {
+    if (!this.canPrestige) return false;
+    const level = this.prestige + 1, paints = [...this.paints];
+    this.reset("sandbox");
+    this.prestige = level;
+    this.paints = paints;
+    return true;
+  }
+
+  /** Prestige makes everything you earn worth more (+10% per level). */
+  get moneyMult() { return 1 + 0.1 * this.prestige; }
 
   // ---------------------------------------------------------------- cargo
 
@@ -1007,6 +1183,13 @@ export class Game {
 
   /** Takes what fits from a crate; the rest stays inside. */
   private openCrate(crate: Crate) {
+    if (crate.money) {
+      const pay = Math.round(crate.money * this.moneyMult);
+      crate.money = 0;
+      this.money += pay;
+      this.addFloater({ x: this.cx, y: this.cy - 0.8, text: `+€${pay.toLocaleString("en-US")}`, color: "#ffd21f", life: 2 });
+      this.toast(`An old miner's crate: +€${pay.toLocaleString("en-US")}!`, "good");
+    }
     let took = 0;
     for (let i = 0; i < crate.slots.length; i++) {
       const st = crate.slots[i];
@@ -1019,7 +1202,8 @@ export class Game {
       if (st.n <= 0) crate.slots[i] = null;
     }
     if (!crate.slots.some(Boolean)) this.crates = this.crates.filter((c) => c !== crate);
-    if (took) {
+    if (took && crate.money === 0) this.addFloater({ x: this.cx, y: this.cy - 0.4, text: `+${took} items`, color: "#ffd21f", life: 1.6 });
+    else if (took) {
       this.addFloater({ x: this.cx, y: this.cy - 0.4, text: `+${took} recovered`, color: "#ffd21f", life: 1.6 });
       this.toast(crate.slots.some(Boolean) ? "Cargo recovered, but some is still in the crate." : "Cargo recovered!", "good");
     } else if (crate.slots.some(Boolean)) this.toast("Your cargo hold is full: the crate stays here.", "warn");
@@ -1089,6 +1273,7 @@ export class Game {
       total += st.n * ITEMS[st.id].value;
       return null;
     });
+    total = Math.round(total * this.moneyMult);
     this.money += total;
     this.stats.earned += total;
     this.checkAchievements();
@@ -1323,6 +1508,14 @@ function okSkills(v: unknown[]): (SkillId | null)[] {
   return out;
 }
 
+/** Contracts from a save or the host: real ores, sensible numbers, at most three. */
+function okContracts(v: unknown): Contract[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter((c) => c && typeof c.item === "string" && c.item in ORE_FROM && Number.isInteger(c.n) && c.n > 0 && c.n <= 100
+    && Number.isFinite(c.reward) && c.reward >= 0 && c.reward < 1e8 && Number.isInteger(c.until))
+    .slice(0, MAX_CONTRACTS).map((c) => ({ item: c.item, n: c.n, reward: Math.round(c.reward), until: c.until }));
+}
+
 /** Lift beacons from a save or the host: real tiles only. */
 function okBeacons(b: unknown): [number, number][] {
   if (!Array.isArray(b)) return [];
@@ -1333,6 +1526,7 @@ function okBeacons(b: unknown): [number, number][] {
 /** Crates from a save or from the host: real places and real items only, at most 50. */
 function okCrates(crates: unknown): Crate[] {
   if (!Array.isArray(crates)) return [];
+  // (a crate may hold only money)
   return crates.filter((c) => c && Number.isInteger(c.c) && Number.isInteger(c.r) && Array.isArray(c.slots))
-    .slice(0, 50).map((c) => ({ c: c.c, r: c.r, slots: okSlots(c.slots) }));
+    .slice(0, 50).map((c) => ({ c: c.c, r: c.r, slots: okSlots(c.slots), ...(Number.isFinite(c.money) && c.money > 0 ? { money: Math.min(1e7, Math.round(c.money)) } : {}) }));
 }
