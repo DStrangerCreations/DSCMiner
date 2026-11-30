@@ -48,45 +48,53 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
   → Obsidian (3 upgrades per tier) → Prismarine (5 upgrades). Obsidian is 10% better than Cobalt at everything,
   Prismarine another 25%, and once all six parts have at least one
   Prismarine upgrade the tank drives 1.2× as fast.
-- **Drill tiers:** the drill decides how deep you get. Topsoil and Clay Pits break with the stock drill; Stone Depths
-  needs at least Copper I, Granite Halls Iron I, Crystal Caves Gold I, Basalt Deep Emerald I, The Abyss Amethyst I and The Core Cobalt I.
+- **Drill tiers:** the drill decides how deep you get. Topsoil and Clay Pits break with the stock drill. Every deeper
+  layer is cut in three parts that need upgrade I, II and III of one tier: Stone Depths Copper, Granite Halls Iron,
+  Crystal Caves Gold, Basalt Deep Emerald, The Abyss Amethyst and The Core Cobalt. Each part is also harder to break
+  (×1, ×1.3, ×1.6). The Drill card in the Garage shows how deep your drill reaches.
   **Meteorite** (from the Crystal Caves down, worth about an emerald) only breaks with an Obsidian drill.
   The other upgrades are about staying alive down there.
 - **Skills** (Garage → Skills, €5,000 each): Turbo Boost (drive twice as fast), Scanner (a sonar pulse that shows
-  ores, gems, gas and lava within 8 tiles, also in the dark) and Overdrive Drill (drill 3× as fast). Every player has
+  ores, gems, gas and lava within 8 tiles, also in the dark), Overdrive Drill (drill 3× as fast) and Water Cannon
+  (cools the nearest lava block into open space; every upgrade cools one more block). Every player has
   two skill slots (`Shift` and `Q`, or `LB` and `RB`) and clicks a skill to make it active (when both slots are full, it asks which one to swap).
-  Each skill upgrades three times (€10,000, €25,000, €50,000) for a shorter cooldown: −3 s, −4 s and −6 s.
+  Each skill upgrades three times (€10,000, €25,000, €50,000) for a shorter cooldown: −3 s, −4 s and −6 s
+  (the Water Cannon gets a block more instead).
   On a computer two skill bars at the bottom show which skill is ready, running or cooling down.
 - **Cooling** (fifth upgrade): below 3000 m the heat wears your hull, and lava burns it hard while you stand next
   to it. Cooling cuts both.
 - **Hazards:** gas pockets from 1000 m look like normal rock (green wisps give them away) and explode when you
-  drill them out; lava veins from 4000 m can't be drilled or driven through.
-- **Market** (tabs Buy, Sell, Teleports): Teleport Home, Repair Kit, Jerrycan, Dynamite (blows up the 3×3 blocks
-  around you, dearer the deeper you have been), Lift Beacon (your own teleport point, up to 3), Support Beam (fills
-  the open spot in front of you, also over lava), the LED light and the Tow Cable.
+  drill them out; lava veins from 4000 m can't be drilled or driven through. Open a tunnel next to lava and it runs
+  in: down first, otherwise sideways, up to 10 blocks. Dynamite never gets rid of lava (a beam over lava goes, the
+  lava stays). At the very bottom lies a floor of lava nobody gets through.
+- **Market** (tabs Buy, Sell, Contracts, Teleports): Teleport Home, Repair Kit (+25% hull), Jerrycan, Dynamite (blows
+  up the 3×3 blocks around you, dearer the deeper you have been), Lift Beacon (your own teleport point, up to 3;
+  remove one for €500 in the Teleports tab), Support Beam (€200, fills the open spot in front of you, also over lava),
+  the LED light (three levels, each one brighter) and the Tow Cable. Everything you sell is worth 20% less than it
+  used to be.
 - **Tow cable (co-op):** stand next to a teammate who ran out of fuel and press Use; they follow you on the cable
   until you reach the surface.
 - **Contracts** (Market → Contracts): every morning up to three orders like "deliver 20 iron within 2 days", paying
-  well above the market price.
+  20% more than the market.
 - **Random events** while you're underground: a vein of ore starts to glint (double ore for a while), or an old
-  miner's crate is buried nearby (up to €250 and a few ores, no better than gold; crates glow in the dark and ping
+  miner's crate is buried nearby (up to €200 and a few ores, no better than gold; crates glow in the dark and ping
   when you drive over them).
 - **Fossils and relics:** fossil stones (rock with a pale ammonite in it, from 200 m down) give a fossil or relic when
   you break them, with a little ping; deeper ones give rarer and more valuable finds. Sell them, and
   collect them all in Achievements → Fossils & relics.
-- **Achievements pay:** every achievement tier after the first gives money (ore achievements a bit less); the reward of
-  the next tier is shown on each card.
+- **Achievements pay:** from tier II on, every achievement tier gives a little money (ore achievements less); the
+  reward of the next tier is shown on each card. Ore Miner and the collectors have a sixth tier at 1000.
 - **Prestige (New Game+):** once every part is Prismarine, the Garage offers a prestige: a new mine and a fresh start,
   with +10% on everything you earn per prestige level (★ next to the logo). Unlocked paint colours stay.
 - **Out of fuel:** a tow truck brings you back to the garage; you lose your cargo and pay a fee.
 
 There is no gravity: the tank stays wherever you stop it.
-The mine is 178 tiles wide and 700 deep (7000 m), with the shop platform in the middle. The first version was 128 wide
-and 560 deep; that mine is still generated the same way and sits in the middle, so older saves keep their tunnels
-and simply move 25 columns to the right.
+One block is 5 m. The mine is 178 blocks wide and 1400 deep (7000 m), with the shop platform in the middle and a
+floor of lava below it. Saves from before the 5 m blocks keep their money, upgrades, items and achievements, but start
+in a new mine.
 
-**The Core** (from 5600 m, Cobalt drill): glowing magma rock, rivers of lava and much more heat, so Cooling really
-matters down there. Its treasure is **Sunstone** (€3,000, worth more than a diamond).
+**The Core** (from 5600 m, Cobalt drill): glowing magma rock, rivers of lava and far more heat, so Cooling really
+matters down there. Its treasure is **Sunstone** (€2,400, worth more than a diamond).
 
 All balance numbers (prices, wear, fuel, drill speed) live in `src/config.ts`.
 

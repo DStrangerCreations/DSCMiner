@@ -506,3 +506,7 @@ kbd.py { background: #e8a700; color: #1a1300; }
 .reach b { color: var(--text); }
 .ach .reward.none { color: var(--dim); }
 .skup .sklv .pip { flex: none; width: 14px; }
+
+/* lift beacons: remove button next to the teleport button */
+.buyrow.tp .rm { margin-left: 6px; font-size: 12px; padding: 6px 10px; }
+.sb.sk-water { --c: #3fa9ff; }

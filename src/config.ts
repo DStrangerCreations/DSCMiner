@@ -95,7 +95,7 @@ export const FUEL = { drive: 0.09, climb: 0.144, dig: 0.126, price: 3 };
 export const HULL = { max: 100, wearBase: 0.1, layerMult: 1.3, repairPrice: 2 };
 export const START_MONEY = 25;
 /** One tile is 10 metres. */
-export const METERS_PER_TILE = 10;
+export const METERS_PER_TILE = 5;
 
 /** Turbo boost skill (Shift): double speed for a few seconds, then a cooldown. */
 export const BOOST = { price: 5000, duration: 5, cooldown: 30, speed: 2, fuel: 1.6 };
@@ -106,41 +106,59 @@ export const BOOST = { price: 5000, duration: 5, cooldown: 30, speed: 2, fuel: 1
 export const SKILL_UPGRADE = { prices: [10000, 25000, 50000], cut: [0, 3, 7, 13] };
 export const MAX_SKILL_LEVEL = SKILL_UPGRADE.prices.length;
 /** Skills: bought once in the garage; each player puts two of them in their skill slots. */
-export type SkillId = "boost" | "scanner" | "overdrive";
-export const SKILL_IDS: SkillId[] = ["boost", "scanner", "overdrive"];
+export type SkillId = "boost" | "scanner" | "overdrive" | "water";
+export const SKILL_IDS: SkillId[] = ["boost", "scanner", "overdrive", "water"];
 export const SKILL_SLOTS = 2;
 export const SKILL_INFO: Record<SkillId, { name: string; short: string; icon: string }> = {
   boost: { name: "Turbo Boost", short: "Boost", icon: "🔥" },
   scanner: { name: "Scanner", short: "Scan", icon: "📡" },
   overdrive: { name: "Overdrive Drill", short: "Overdrive", icon: "⚙️" },
+  water: { name: "Water Cannon", short: "Water", icon: "💧" },
 };
 /** Scanner skill: a sonar pulse that shows ores, gems, gas and lava within `radius` tiles for a few seconds. */
 export const SCANNER = { price: 5000, duration: 4, cooldown: 25, radius: 8 };
 /** Overdrive Drill skill: the drill works `power`× as fast for a few seconds, burning `fuel`× fuel while drilling. */
 export const OVERDRIVE = { price: 5000, duration: 6, cooldown: 30, power: 3, fuel: 1.5 };
-/** LED light: see further and less dark underground. */
-export const LED = { price: 1000, light: 1.4, dark: 0.75 };
+/**
+ * Water Cannon skill: cools the nearest `blocks` lava blocks within `reach` tiles away (they turn into open space),
+ * one more block for every upgrade level. Its upgrades don't change the cooldown.
+ */
+export const WATER = { price: 5000, cooldown: 20, blocks: 1, reach: 3.5 };
+/**
+ * LED light, three levels (Market): each one lights further and makes the dark less dark.
+ * `light` and `dark` are per level, 0 = no LED.
+ */
+export const LED = { prices: [2000, 6000, 15000], light: [1, 1.4, 1.75, 2.1], dark: [1, 0.75, 0.6, 0.48] };
+export const MAX_LED = LED.prices.length;
 /**
  * Items for sale at the market; they go in your inventory and are used with a right-click.
  * Dynamite costs more the deeper you have been (see Game.toolPrice).
  */
-export const TOOL_PRICE = { teleport: 250, repairkit: 150, jerrycan: 60, dynamite: 120, beacon: 400, support: 40 } as const;
+export const TOOL_PRICE = { teleport: 500, repairkit: 300, jerrycan: 120, dynamite: 240, beacon: 800, support: 200 } as const;
 /** Dynamite: blows up the 3×3 blocks around the tank (their cargo is yours) and dents your own hull a little. */
-export const DYNAMITE = { perLayer: 60, selfDamage: 8 };
+export const DYNAMITE = { perLayer: 120, selfDamage: 8 };
 /** Lift beacons: your own teleport points; the oldest goes when you place one more. */
 export const BEACONS = 3;
+/** Taking a lift beacon away again (Market → Teleports). */
+export const BEACON_REMOVE = 500;
 /** Tow cable (market, once): pull a teammate who ran out of fuel up to the surface. Towing burns more fuel. */
-export const TOW_CABLE = { price: 800, fuel: 1.5 };
+export const TOW_CABLE = { price: 1600, fuel: 1.5 };
 /**
  * Hazards. Heat: below `from` rows (3000 m) the tank takes `base` extra wear per second, growing `perLayer`×
  * every 100 rows; lava burns `lava` per second while you stand next to it. Cooling reduces both.
  * Gas: a pocket explodes when you drill it out: `first` damage, `more` for every other block of the
  * pocket that goes off with it, at most `max` (armor softens it).
  */
-export const HEAT = { from: 300, base: 0.35, perLayer: 1.5, lava: 8, core: 1.6 };
+export const HEAT = { from: 600, base: 0.35, perLayer: 1.5, lava: 8, core: 2.5 };
 export const GAS_BLAST = { first: 25, more: 10, max: 45 };
-export const REPAIR_KIT_HULL = 50;
+export const REPAIR_KIT_HULL = 25;
 export const JERRYCAN_FUEL = 0.25;
+/** Lava runs into tunnels you open next to it: one block every `step` seconds, at most `reach` blocks from where it was. */
+export const LAVA_FLOW = { step: 0.35, reach: 10 };
+/** Everything you sell is worth this share of its list price (the game got 20% stingier). */
+export const SELL_RATE = 0.8;
+/** Contracts pay this much more than the market does. */
+export const CONTRACT_BONUS = 1.2;
 
 /** A day lasts 10 minutes: 7 minutes of daylight and 3 of night. */
 export const DAY = { length: 600, light: 420 };

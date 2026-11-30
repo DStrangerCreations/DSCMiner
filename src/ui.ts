@@ -1,8 +1,8 @@
 // HUD and every screen: title, new game, pause menu, achievements, options, the four shops,
 // the inventory and the rescue screen. Plain DOM, re-rendered when something changes.
 import {
-  BOOST, FUEL, HULL, LED, OVERDRIVE, SCANNER, SKILL_INFO, TOW_CABLE, type SkillId, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, prismarineParts, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
-  MAX_SKILL_LEVEL, SKILL_UPGRADE, levelName, tierOf, upgradePrice, type UpgradeKey,
+  BOOST, FUEL, HULL, OVERDRIVE, SCANNER, SKILL_INFO, TOW_CABLE, type SkillId, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, prismarineParts, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
+  BEACON_REMOVE, MAX_LED, MAX_SKILL_LEVEL, SKILL_UPGRADE, WATER, levelName, tierOf, upgradePrice, type UpgradeKey,
 } from "./config";
 import { ACHIEVEMENTS, rewardOf, type AchievementDef } from "./achievements";
 import { drawBanner } from "./banner";
@@ -15,7 +15,7 @@ import { PAINTS, PAINT_PARTS, type PaintPart } from "./paint";
 import { UI_SCALE, ZOOM, setLowGraphics, setUiScale, setVolume, setZoom, settings } from "./settings";
 import { drawTank } from "./tank";
 import { itemIcon } from "./textures";
-import { DEPTH, LAYERS, METEORITE_DRILL, SURF } from "./world";
+import { DEPTH, LAYERS, METEORITE_DRILL, SURF, drillReach } from "./world";
 import { esc, money, safeImageUrl } from "./util";
 import { byFocusKey, ensureFocus, focusKey, navigate } from "./nav";
 import type { Dir } from "./game";
@@ -350,7 +350,7 @@ export class UI {
   }
 
   achievement(a: AchievementDef, tier: number, reward = 0) {
-    const roman = a.tiers.length > 1 ? ` ${["I", "II", "III", "IV", "V"][tier - 1]}` : "";
+    const roman = a.tiers.length > 1 ? ` ${["I", "II", "III", "IV", "V", "VI"][tier - 1]}` : "";
     this.toast(`★ Achievement: ${a.name}${roman}${reward ? ` · +${money(reward)}` : ""}`, "ach");
   }
 
@@ -415,7 +415,7 @@ export class UI {
         });
         return;
       }
-      const [time, cool] = id === "boost" ? [g.boostTime, g.boostCooldown] : id === "scanner" ? [g.scanTime, g.scanCooldown] : [g.overTime, g.overCooldown];
+      const [time, cool] = g.skillTimers(id);
       const state = time > 0 ? "on" : cool > 0 ? "cool" : "ready";
       const fill = time > 0 ? time / g.durationOf(id) : cool > 0 ? 1 - cool / g.cooldownOf(id) : 1;
       set("name", id, () => ($(el, ".sb-name").textContent = `${SKILL_INFO[id].icon} ${SKILL_INFO[id].short}`));
@@ -477,8 +477,7 @@ export class UI {
     const owned = g.skills.some(Boolean);
     boost.hidden = !owned;
     if (owned) {
-      const timers = (id: SkillId): [number, number] =>
-        id === "boost" ? [g.boostTime, g.boostCooldown] : id === "scanner" ? [g.scanTime, g.scanCooldown] : [g.overTime, g.overCooldown];
+      const timers = (id: SkillId) => g.skillTimers(id);
       const key = (i: number) => (this.padMode ? (i ? "RB" : "LB") : keyLabel(i ? keys.skill2 : keys.skill1));
       set("boost", g.skills.map((id, i) => {
         if (!id) return "";
@@ -636,9 +635,10 @@ export class UI {
             : `Prismarine bonus: ${PRISMARINE_SPEED}× driving speed once all ${UPGRADES.length} parts are Prismarine (${prism}/${UPGRADES.length}).`}</div>` : "";
       const next = levelName(lvl + 1);
       // the drill decides which layers you can break into
-      const deepest = (l: number) => LAYERS.filter((x) => tierOf(l) >= x.drill).pop()!;
-      const opens = !maxed && deepest(lvl + 1) !== deepest(lvl) ? deepest(lvl + 1) : null;
-      const reach = u.key !== "drill" ? "" : `<div class="reach">Breaks rock down to <b>${deepest(lvl).name}</b>${opens ? ` · next: <b>${opens.name}</b>` : ""}${tierOf(lvl) >= METEORITE_DRILL ? " · and meteorite" : tierOf(lvl + 1) >= METEORITE_DRILL && !maxed ? " · next: meteorite" : ""}</div>`;
+      const part = ["top", "middle", "bottom"];
+      const reachOf = (l: number) => { const r = drillReach(l); return `${LAYERS[r.layer].name} (${part[r.part]} part)`; };
+      const opens = !maxed && reachOf(lvl + 1) !== reachOf(lvl) ? reachOf(lvl + 1) : null;
+      const reach = u.key !== "drill" ? "" : `<div class="reach">Breaks rock down to <b>${reachOf(lvl)}</b>${opens ? ` · next: <b>${opens}</b>` : ""}${tierOf(lvl) >= METEORITE_DRILL ? " · and meteorite" : tierOf(lvl + 1) >= METEORITE_DRILL && !maxed ? " · next: meteorite" : ""}</div>`;
       const button = maxed
         ? `<button disabled>Maxed out</button>`
         : `<button class="buy" data-act="buy" data-key="${u.key}" ${g.money < price ? "disabled" : ""}>
@@ -671,9 +671,11 @@ export class UI {
       // three upgrade levels, each a shorter cooldown
       const up = g.skillUpgradePrice(id), cut = SKILL_UPGRADE.cut;
       const lvPips = Array.from({ length: MAX_SKILL_LEVEL }, (_, k) => `<i class="pip${k < lv ? " on" : ""}" style="--c:${color}"></i>`).join("");
+      // the water cannon gets a block more per level, the others a shorter cooldown
+      const gain = id === "water" ? (n: number) => `${WATER.blocks + n} blocks` : (n: number) => `${g.cooldownOf(id) - (cut[n] - cut[lv])} s cooldown`;
       const upgrade = `<div class="skup"><span class="sklv" title="Level ${lv} of ${MAX_SKILL_LEVEL}">${lvPips}</span>${up === null
-        ? `<button disabled>Fully upgraded · ${g.cooldownOf(id)} s cooldown</button>`
-        : `<button class="buy" data-act="skillup" data-skill="${id}" ${g.money < up ? "disabled" : ""}>Level ${lv + 1} · ${g.cooldownOf(id) - (cut[lv + 1] - cut[lv])} s cooldown<span>${money(up)}</span></button>`}</div>`;
+        ? `<button disabled>Fully upgraded · ${gain(lv)}</button>`
+        : `<button class="buy" data-act="skillup" data-skill="${id}" ${g.money < up ? "disabled" : ""}>Level ${lv + 1} · ${gain(lv + 1)}<span>${money(up)}</span></button>`}</div>`;
       if (slot >= 0) return `<div class="card skill active" style="--c:${color}">${top}<div class="pickhint">Active in slot ${slot + 1}</div>${upgrade}</div>`;
       if (this.swapSkill === id) {
         // both slots are taken: which skill does it replace?
@@ -693,6 +695,7 @@ export class UI {
     const skills = slotLine
       + skillCard("boost", "#ff8a1e", BOOST.price, "boost", `Drive twice as fast for ${BOOST.duration} s, once every ${g.cooldownOf("boost")} s. Uses ${BOOST.fuel}× fuel while it burns.`)
       + skillCard("scanner", "#3fd6c4", SCANNER.price, "buyscan", `A sonar pulse: for ${SCANNER.duration} s you see ores, gems, gas pockets and lava up to ${SCANNER.radius} tiles away, even in the dark. Once every ${g.cooldownOf("scanner")} s.`)
+      + skillCard("water", "#3fa9ff", WATER.price, "buywater", `Sprays the nearest lava within ${WATER.reach} tiles: ${g.waterBlocks} lava block${g.waterBlocks > 1 ? "s" : ""} cool${g.waterBlocks > 1 ? "" : "s"} into open space, once every ${WATER.cooldown} s. Every upgrade cools one more block. (Not the lava floor at the bottom.)`)
       + skillCard("overdrive", "#ffd21f", OVERDRIVE.price, "buyover", `Your drill runs ${OVERDRIVE.power}× as fast for ${OVERDRIVE.duration} s, once every ${g.cooldownOf("overdrive")} s. Drilling burns ${OVERDRIVE.fuel}× fuel while it's on.`);
     const tab = this.garageTab;
     const tabs = (["upgrades", "skills"] as const).map((t) =>
@@ -768,8 +771,11 @@ export class UI {
           `<button data-act="tool" data-id="${id}" ${g.money < price || full ? "disabled" : ""}>${full ? "Cargo full" : money(price)}</button>`,
           n ? ` <span class="have">× ${n}</span>` : "");
       }).join("");
-      const gear = row(`<i class="icon led"></i>`, "LED Light", "A brighter headlight: you see further and it's less dark underground.",
-        g.led ? `<button disabled>Installed</button>` : `<button data-act="led" ${g.money < LED.price ? "disabled" : ""}>${money(LED.price)}</button>`)
+      const ledPrice = g.ledPrice();
+      const gear = row(`<i class="icon led"></i>`, `LED Light${g.led ? ` · level ${g.led}/${MAX_LED}` : ""}`,
+        `A brighter headlight in ${MAX_LED} levels: every level you see further and it's less dark underground.`,
+        ledPrice === null ? `<button disabled>Fully upgraded</button>`
+          : `<button data-act="led" ${g.money < ledPrice ? "disabled" : ""}>${g.led ? `Level ${g.led + 1} · ` : ""}${money(ledPrice)}</button>`)
         + row(`<i class="icon towi">⛓</i>`, "Tow Cable", "Co-op: stand next to a teammate who ran out of fuel and press Use to pull them up to the surface. Towing burns more fuel.",
           g.towCable ? `<button disabled>Owned</button>` : `<button data-act="towcable" ${g.money < TOW_CABLE.price ? "disabled" : ""}>${money(TOW_CABLE.price)}</button>`);
       body = `<h3 class="sub">Items</h3>${full ? `<p class="hint">Your cargo hold is full: sell something first.</p>` : ""}${tools}<h3 class="sub">Equipment</h3>${gear}`;
@@ -784,7 +790,8 @@ export class UI {
       }).join("");
       const beacons = g.beacons.map(([, r], i) => `<div class="buyrow tp"><i class="icon tpi beacon">${(r - SURF) * METERS_PER_TILE}</i>
           <div><b>Lift beacon ${i + 1}</b><small>Your own beacon at ${(r - SURF) * METERS_PER_TILE} m.</small></div>
-          <button data-act="tpb" data-i="${i}" ${g.money < g.beaconFee(i) ? "disabled" : ""}>${money(g.beaconFee(i))}</button></div>`).join("");
+          <button data-act="tpb" data-i="${i}" ${g.money < g.beaconFee(i) ? "disabled" : ""}>${money(g.beaconFee(i))}</button>
+          <button class="ghost rm" data-act="rmbeacon" data-i="${i}" title="Take this beacon away" ${g.money < BEACON_REMOVE ? "disabled" : ""}>Remove · ${money(BEACON_REMOVE)}</button></div>`).join("");
       body = `<h3 class="sub">Layers</h3>${layers || `<p class="hint">Reach 500 m to unlock your first teleport.</p>`}
         ${left && known.length ? `<p class="hint">${left} more layer${left > 1 ? "s" : ""} to discover.</p>` : ""}
         <h3 class="sub">Lift beacons</h3>${beacons || `<p class="hint">Buy a Lift Beacon and use it underground to make your own teleport point.</p>`}`;
@@ -1230,7 +1237,7 @@ export class UI {
       case "skillup": {
         const id = btn.dataset.skill as SkillId;
         if (g.upgradeSkill(id)) {
-          this.toast(`${SKILL_INFO[id].name} level ${g.skillLevel[id]}: cooldown ${g.cooldownOf(id)} s`, "good");
+          this.toast(`${SKILL_INFO[id].name} level ${g.skillLevel[id]}: ${id === "water" ? `${g.waterBlocks} blocks` : `cooldown ${g.cooldownOf(id)} s`}`, "good");
           this.save("shop");
         }
         break;
@@ -1257,6 +1264,7 @@ export class UI {
       }
       case "swapcancel": this.swapSkill = null; break;
       case "buyscan": if (g.buyScanner()) { this.toast("Scanner unlocked!", "good"); this.refreshHint(); this.save("shop"); } break;
+      case "buywater": if (g.buyWater()) { this.toast("Water Cannon unlocked!", "good"); this.refreshHint(); this.save("shop"); } break;
       case "buyover": if (g.buyOverdrive()) { this.toast("Overdrive Drill unlocked!", "good"); this.refreshHint(); this.save("shop"); } break;
       case "boost": if (g.buyBoost()) { this.toast("Turbo Boost unlocked!", "good"); this.refreshHint(); this.save("shop"); } break;
       case "repair": g.repair(); this.toast("Tank repaired", "good"); this.save("shop"); break;
@@ -1273,6 +1281,9 @@ export class UI {
       case "otab": this.optionsTab = btn.dataset.tab as (typeof OPTION_TABS)[number]; this.capture = null; break;
       case "gtab": this.garageTab = btn.dataset.tab as "upgrades" | "skills"; this.swapSkill = null; break;
       case "towcable": if (g.buyTowCable()) { this.toast("Tow cable bought: pull a stranded teammate up with Use.", "good"); this.save("shop"); } break;
+      case "rmbeacon":
+        if (g.removeBeacon(Number(btn.dataset.i))) { this.toast("Lift beacon removed.", "good"); this.save("shop"); }
+        break;
       case "tpb":
         if (g.teleportBeacon(Number(btn.dataset.i))) {
           this.close();
@@ -1282,7 +1293,7 @@ export class UI {
         }
         break;
       case "waittow": this.close(); return;
-      case "led": if (g.buyLed()) { this.toast("LED light installed: much brighter down there!", "good"); this.save("shop"); } break;
+      case "led": if (g.buyLed()) { this.toast(`LED light level ${g.led}: brighter down there!`, "good"); this.save("shop"); } break;
       case "tp":
         if (g.teleportTo(Number(btn.dataset.layer))) {
           this.close();

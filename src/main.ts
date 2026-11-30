@@ -187,7 +187,7 @@ const release = (d: Dir) => { held = held.filter((x) => x !== d); };
 /** The tank a local player drives: player 1 drives "our" tank, player 2 the second one. */
 const tankOf = (player: number) => (player === 0 ? game.me : 1);
 /** A skill key: uses the skill in slot 0 or 1 of a local player's tank. */
-const SKILL_ON: Record<SkillId, string> = { boost: "Turbo boost!", scanner: "Scanning…", overdrive: "Overdrive!" };
+const SKILL_ON: Record<SkillId, string> = { boost: "Turbo boost!", scanner: "Scanning…", overdrive: "Overdrive!", water: "Psssh! Lava cooled." };
 const skill = (player: number, slot: number) => {
   const tank = tankOf(player), tag = game.players.length > 1 && !net.active ? player : undefined;
   const id = game.players[tank]?.skills[slot];

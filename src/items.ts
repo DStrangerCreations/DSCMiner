@@ -1,4 +1,5 @@
 // Everything you can carry: dug-out rock, ores and gems, rare fossils and relics, and tools bought at the market.
+import { SELL_RATE } from "./config";
 
 export type ItemId =
   | "dirt" | "clay" | "stone" | "granite" | "basalt"
@@ -53,12 +54,15 @@ export const ITEMS: Record<ItemId, ItemDef> = {
 };
 
 /** Display order: cheap rock first, rare gems after, tools last. */
+// what you earn is SELL_RATE of the list prices above (tools aren't sold)
+for (const d of Object.values(ITEMS)) if (d.kind !== "tool") d.value = Math.max(1, Math.round(d.value * SELL_RATE));
+
 export const ITEM_ORDER = Object.keys(ITEMS) as ItemId[];
 /** Fossils and relics, and from how deep (rows below the surface) each one can turn up. Deeper ones are rarer. */
 export const RELICS: { id: ItemId; from: number; weight: number }[] = [
-  { id: "ammonite", from: 50, weight: 10 }, { id: "trilobite", from: 100, weight: 8 }, { id: "oldpick", from: 100, weight: 7 },
-  { id: "fossilbone", from: 150, weight: 6 }, { id: "minerlamp", from: 200, weight: 5 }, { id: "fossilskull", from: 250, weight: 4 },
-  { id: "goldcoin", from: 350, weight: 3 }, { id: "idol", from: 450, weight: 2 },
+  { id: "ammonite", from: 100, weight: 10 }, { id: "trilobite", from: 200, weight: 8 }, { id: "oldpick", from: 200, weight: 7 },
+  { id: "fossilbone", from: 300, weight: 6 }, { id: "minerlamp", from: 400, weight: 5 }, { id: "fossilskull", from: 500, weight: 4 },
+  { id: "goldcoin", from: 700, weight: 3 }, { id: "idol", from: 900, weight: 2 },
 ];
 /** Chance that a broken block of rock hides a fossil or relic. */
 /** Ores and gems: these count for "ores mined" and each has its own collector achievement. */

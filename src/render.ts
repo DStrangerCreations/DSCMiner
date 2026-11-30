@@ -5,7 +5,7 @@ import { drawSky } from "./sky";
 import { drawTank } from "./tank";
 import { DIRS, type Dir, type Game } from "./game";
 import { crackTex, fossilTex, gasTex, grassTex, lavaTex, materialTex, oreTex, supportTex, wallTex } from "./textures";
-import { AIR, BUILDINGS, DIRT, FOSSIL, GAS, H, LAVA, SUPPORT, SURF, W, isOre, itemOf, materialAt, type Building } from "./world";
+import { AIR, BUILDINGS, DIRT, FOSSIL, GAS, H, LAVA, LAVA_FLOOR, SUPPORT, SURF, W, isOre, itemOf, materialAt, type Building } from "./world";
 import { clamp } from "./util";
 import { settings } from "./settings";
 
@@ -14,7 +14,7 @@ const ANGLE: Record<Dir, number> = { right: 0, down: Math.PI / 2, left: Math.PI,
 const VINTAGE = "Georgia, 'Times New Roman', serif";
 
 /** Darkness by depth (rows below the surface): a little at 100 m, nearly black below 2000 m. */
-const DARK_STOPS: [number, number][] = [[0, 0], [3, 0.12], [10, 0.35], [50, 0.68], [100, 0.82], [200, 0.9], [300, 0.95]];
+const DARK_STOPS: [number, number][] = [[0, 0], [6, 0.12], [20, 0.35], [100, 0.68], [200, 0.82], [400, 0.9], [600, 0.95]];
 
 
 export class Renderer {
@@ -104,7 +104,7 @@ export class Renderer {
       const mx = ps.reduce((s, p) => s + p[0], 0) / ps.length, my = ps.reduce((s, p) => s + p[1], 0) / ps.length;
       const cam = this.cams[v.cam];
       const tx = clamp(mx * ts - v.w / 2, 0, Math.max(0, W * ts - v.w));
-      const ty = clamp(my * ts - H0 / 2, -3 * ts, H * ts - H0);
+      const ty = clamp(my * ts - H0 / 2, -3 * ts, (H - LAVA_FLOOR + 2) * ts - H0);
       const k = cam.ready ? 1 - Math.exp(-dt * 9) : 1;
       cam.x += (tx - cam.x) * k;
       cam.y += (ty - cam.y) * k;
@@ -698,13 +698,13 @@ export class Renderer {
   private darkness(game: Game, camX: number, camY: number, spots: [number, number, Dir][]) {
     const { dg, ts, w, h } = this;
     const night = game.nightness * 0.62;
-    const dim = game.led ? LED.dark : 1;
+    const dim = LED.dark[game.led] ?? 1;
     if (night <= 0 && SURF * ts - camY >= h) return;
     dg.setTransform(this.dpr / 2, 0, 0, this.dpr / 2, 0, 0);
     dg.globalCompositeOperation = "source-over";
     dg.clearRect(0, 0, w, h);
     // a vertical gradient: night above ground, depth below it (the darker of the two wins)
-    const y0 = (SURF - 8) * ts - camY, y1 = (SURF + 300) * ts - camY;
+    const y0 = (SURF - 8) * ts - camY, y1 = (SURF + 600) * ts - camY;
     const gr = dg.createLinearGradient(0, y0, 0, y1);
     const at = (row: number) => ((SURF + row) * ts - camY - y0) / (y1 - y0);
     gr.addColorStop(0, `rgba(3,4,12,${night})`);
@@ -720,7 +720,7 @@ export class Renderer {
       dg.fillStyle = lg;
       dg.fillRect(x - r, y - r, r * 2, r * 2);
     };
-    const reach = game.led ? LED.light : 1;
+    const reach = LED.light[game.led] ?? 1;
     for (const [cx, cy, dir] of spots) {
       if (cx < -ts * 8 || cx > w + ts * 8 || cy < -ts * 8 || cy > h + ts * 8) continue;
       light(cx, cy, ts * 2.6 * reach, 1);

@@ -11,7 +11,7 @@ import { cloud } from "./cloud";
 import { DIRS, Tank, type Dir, type Floater, type Game, type SaveData, type Tone } from "./game";
 import { ITEMS } from "./items";
 import { PAINT_PARTS } from "./paint";
-import { AIR, H, LAYERS, SUPPORT, W } from "./world";
+import { AIR, H, LAVA, LAYERS, SUPPORT, W } from "./world";
 
 const ICE: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
 /** Seconds between two updates from the host. */
@@ -41,6 +41,9 @@ const COMMANDS: Record<string, (a: unknown[]) => unknown[] | null> = {
   deliverContract: (a) => (isInt(a[0], 0, 2) ? [a[0]] : null),
   equipSkill: (a) => (isInt(a[0], 0, SKILL_SLOTS - 1) && (a[1] === null || SKILL_IDS.includes(a[1] as SkillId)) ? [a[0], a[1]] : null),
   tryOverdrive: () => [],
+  tryWater: () => [],
+  buyWater: () => [],
+  removeBeacon: (a) => (isInt(a[0], 0, BEACONS - 1) ? [a[0]] : null),
   buyScanner: () => [],
   buyOverdrive: () => [],
   upgradeSkill: (a) => (SKILL_IDS.includes(a[0] as SkillId) ? [a[0]] : null),
@@ -294,7 +297,7 @@ export class Net {
     const g = this.game;
     const s = g.toSave();
     const shared = JSON.stringify({
-      money: s.money, levels: s.levels, clock: Math.floor(s.clock ?? 0), led: s.led, boost: s.boost, scanner: s.scanner, overdrive: s.overdrive, skillLevel: s.skillLevel, paints: s.paints, tow: s.tow, beacons: s.beacons, contracts: s.contracts, prestige: s.prestige,
+      money: s.money, levels: s.levels, clock: Math.floor(s.clock ?? 0), led: s.led, boost: s.boost, scanner: s.scanner, overdrive: s.overdrive, water: s.water, skillLevel: s.skillLevel, paints: s.paints, tow: s.tow, beacons: s.beacons, contracts: s.contracts, prestige: s.prestige,
       checkpoints: s.checkpoints, crates: s.crates, stats: { layers: g.stats.layers, deepest: g.stats.deepest, found: g.stats.found },
     });
     const msg: Record<string, unknown> = {
@@ -350,7 +353,7 @@ export class Net {
         if (Array.isArray(m.tiles)) {
           // only digging (air) and support beams can change a tile
           for (const t of m.tiles.slice(0, 2000)) {
-            if (Array.isArray(t) && isInt(t[0], 0, W * H - 1) && (t[1] === AIR || t[1] === SUPPORT)) g.world.set(t[0] % W, Math.floor(t[0] / W), t[1]);
+            if (Array.isArray(t) && isInt(t[0], 0, W * H - 1) && (t[1] === AIR || t[1] === SUPPORT || t[1] === LAVA)) g.world.set(t[0] % W, Math.floor(t[0] / W), t[1]);
           }
         }
         if (Array.isArray(m.cracks)) {

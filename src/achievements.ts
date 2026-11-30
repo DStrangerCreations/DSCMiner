@@ -33,13 +33,13 @@ export interface AchievementDef {
   item?: ItemId;
 }
 
-const ORE_TIERS = [1, 25, 50, 100, 250];
+const ORE_TIERS = [1, 25, 50, 100, 250, 1000];
 /** Rewards for the five tiers of the general achievements. */
 const GENERAL_REWARD = [100, 500, 2000, 8000, 25000];
 const step = (list: number[]) => (tier: number) => list[Math.min(tier, list.length) - 1] ?? 0;
 
 export const ACHIEVEMENTS: AchievementDef[] = [
-  { id: "ores", name: "Ore Miner", unit: "ores and gems mined", tiers: ORE_TIERS, group: "general", value: (s) => s.ores, reward: step(GENERAL_REWARD) },
+  { id: "ores", name: "Ore Miner", unit: "ores and gems mined", tiers: ORE_TIERS, group: "general", value: (s) => s.ores, reward: step([...GENERAL_REWARD, 60000]) },
   { id: "km", name: "Road Trip", unit: "km driven", tiers: [1, 5, 10, 25, 50], group: "general", value: (s) => (s.tiles * METERS_PER_TILE) / 1000, reward: step(GENERAL_REWARD) },
   { id: "upgrades", name: "Mechanic", unit: "upgrades bought", tiers: [1, 5, 15, 35, 90], group: "general", value: (s) => s.upgrades, reward: step(GENERAL_REWARD) },
   { id: "earned", name: "Money Maker", unit: "earned", money: true, tiers: [1000, 10000, 50000, 250000, 1000000], group: "general", value: (s) => s.earned, reward: step(GENERAL_REWARD) },
@@ -54,7 +54,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   ...ORE_IDS.map((id): AchievementDef => ({
     id: `ore-${id}`, name: `${ITEMS[id].name} Collector`, unit: `${ITEMS[id].name.toLowerCase()} mined`, tiers: ORE_TIERS, group: "collector",
     value: (s) => s.mined[id] ?? 0,
-    reward: (tier) => Math.min(50000, Math.max(50, Math.round((ITEMS[id].value * [5, 25, 40, 70, 150][tier - 1]) / 10) * 10)),
+    reward: (tier) => Math.min(50000, Math.max(50, Math.round((ITEMS[id].value * [5, 25, 40, 70, 150, 300][tier - 1]) / 10) * 10)),
   })),
   // every fossil or relic found once, and the whole collection
   ...RELICS.map(({ id }): AchievementDef => ({
@@ -69,11 +69,11 @@ export const ACHIEVEMENTS: AchievementDef[] = [
 
 /**
  * The money an achievement tier really pays: the first tier of a multi-tier achievement pays nothing,
- * ore achievements (Ore Miner and the collectors) pay half, all others three quarters of their base reward.
+ * ore achievements (Ore Miner and the collectors) pay a fifth, all others 30% of their base reward.
  */
 export function rewardOf(a: AchievementDef, tier: number): number {
   if (a.tiers.length > 1 && tier <= 1) return 0;
-  const share = a.id === "ores" || a.group === "collector" ? 0.5 : 0.75;
+  const share = a.id === "ores" || a.group === "collector" ? 0.2 : 0.3;
   return Math.round((a.reward(tier) * share) / 10) * 10;
 }
 
