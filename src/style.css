@@ -452,3 +452,6 @@ kbd.py { background: #e8a700; color: #1a1300; }
 .bindrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .bindrow .bind { min-width: 84px; padding: 6px 10px; }
 @media (max-width: 520px) { .bindgrid { grid-template-columns: 1fr; } }
+.acc-center { min-height: 318px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+.acc-center .hint { max-width: 420px; margin: 0; }
+.acc-center .acc-row { display: flex; justify-content: center; }

@@ -835,8 +835,9 @@ export class UI {
         </tbody></table>
         <p class="hint">Any controller works (Xbox, PlayStation, Switch Pro, …). Two players on one computer: see Co-op in the menu.</p>`;
     } else {
-      body = `<p class="hint">Sign in to save your game in the cloud and carry on on any device. Without internet it saves on this device and uploads later.</p>
-        <div class="acc-row">${this.accountHtml()}</div>`;
+      // the account sits in the middle of the tab
+      body = `<div class="acc-center"><p class="hint">Sign in to save your game in the cloud and carry on on any device. Without internet it saves on this device and uploads later.</p>
+        <div class="acc-row">${this.accountHtml()}</div></div>`;
     }
     return `<nav class="tabs" role="tablist">${tabs}</nav><div class="opts">${body}</div>
       <div class="foot"><button class="primary" data-act="back">Back</button></div>`;
