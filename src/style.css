@@ -427,8 +427,13 @@ kbd.py { background: #e8a700; color: #1a1300; }
 
 /* garage skills: two slots, swap a skill into slot 1 or 2 */
 .slotrow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.slotbtn { font-weight: 800; }
-.cards .card .slotbtn.on { background: var(--blue); color: #fff; border-color: var(--blue); }
+/* a skill card you can click to make active, the active ones, and the swap question */
+.cards button.card.pick { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.cards button.card.pick:hover { border-color: var(--c); }
+.cards .card.active { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+.cards .card.asking { border-color: var(--c); }
+.card .pickhint { margin-top: 6px; font-size: 12px; font-weight: 800; color: var(--c, var(--dim)); }
+.card.asking .slotrow { margin: 8px 0; }
 .cards .card.slots-now { grid-column: 1 / -1; }
 .slotnow { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .slotnow span { margin-left: auto; font-weight: 700; }

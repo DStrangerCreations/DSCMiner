@@ -48,7 +48,7 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
   Prismarine upgrade the tank drives 1.2× as fast.
 - **Skills** (Garage → Skills, bought once): Turbo Boost (drive twice as fast), Scanner (a sonar pulse that shows
   ores, gems, gas and lava within 8 tiles, also in the dark) and Overdrive Drill (drill 3× as fast). Every player has
-  two skill slots (`Shift` and `Q`, or `LB` and `RB`) and picks which skills go in them.
+  two skill slots (`Shift` and `Q`, or `LB` and `RB`) and clicks a skill to make it active (when both slots are full, it asks which one to swap).
 - **Cooling** (fifth upgrade): below 3000 m the heat wears your hull, and lava burns it hard while you stand next
   to it. Cooling cuts both.
 - **Hazards:** gas pockets from 1000 m look like normal rock (green wisps give them away) and explode when you

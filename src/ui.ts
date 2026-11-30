@@ -1,7 +1,7 @@
 // HUD and every screen: title, new game, pause menu, achievements, options, the four shops,
 // the inventory and the rescue screen. Plain DOM, re-rendered when something changes.
 import {
-  BOOST, FUEL, HULL, LED, OVERDRIVE, SCANNER, SKILL_INFO, SKILL_SLOTS, TOW_CABLE, type SkillId, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, prismarineParts, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
+  BOOST, FUEL, HULL, LED, OVERDRIVE, SCANNER, SKILL_INFO, TOW_CABLE, type SkillId, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, prismarineParts, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
   levelName, tierOf, upgradePrice, type UpgradeKey,
 } from "./config";
 import { ACHIEVEMENTS, type AchievementDef } from "./achievements";
@@ -102,6 +102,8 @@ export class UI {
   private marketTab: "buy" | "sell" | "teleports" = "sell";
   /** The tab the garage shows. */
   private garageTab: "upgrades" | "skills" = "upgrades";
+  /** A skill waiting for the player to choose which active skill it replaces. */
+  private swapSkill: SkillId | null = null;
   /** The room code typed on the co-op screen. */
   private joinCode = "";
   /** A cloud save waiting for the player to choose between it and this device's save. */
@@ -275,6 +277,7 @@ export class UI {
   open(kind: PanelKind, why?: "fuel" | "hull", player = this.game.me) {
     if (why) this.rescueWhy = why;
     this.player = Math.min(player, this.game.players.length - 1);
+    this.swapSkill = null;
     if (kind === "market" && this.kind !== "market") {
       this.marketTab = this.game.as(this.player, () => this.game.counts().some(([id]) => ITEMS[id].kind !== "tool")) ? "sell" : "buy";
     }
@@ -603,17 +606,27 @@ export class UI {
     const keyOf = (i: number) => `<kbd>${esc(keyLabel(i ? keys.skill2 : keys.skill1))}</kbd>/<kbd class="pb">${i ? "RB" : "LB"}</kbd>`;
     const skillCard = (id: SkillId, color: string, price: number, buyAct: string, text: string) => {
       const owned = g.ownsSkill(id), slot = g.skills.indexOf(id);
-      const slots = Array.from({ length: SKILL_SLOTS }, (_, i) =>
-        `<button class="slotbtn${slot === i ? " on" : ""}" data-act="equip" data-slot="${i}" data-skill="${id}">Slot ${i + 1}</button>`).join("");
-      return `<div class="card skill">
-        <div class="card-top"><h3>${SKILL_INFO[id].name}</h3><span class="tier" style="--c:${color}">${slot >= 0 ? `Slot ${slot + 1}` : owned ? "Owned" : "Skill"}</span></div>
-        <p>${text}</p>
-        ${owned ? `<div class="slotrow">${slots}</div>` : `<button class="buy" data-act="${buyAct}" ${g.money < price ? "disabled" : ""}>Buy skill<span>${money(price)}</span></button>`}
-      </div>`;
+      const top = `<div class="card-top"><h3>${SKILL_INFO[id].icon} ${SKILL_INFO[id].name}</h3>
+        <span class="tier" style="--c:${color}">${slot >= 0 ? `Active · Slot ${slot + 1}` : owned ? "Owned" : "Skill"}</span></div><p>${text}</p>`;
+      if (!owned) {
+        return `<div class="card skill">${top}
+          <button class="buy" data-act="${buyAct}" ${g.money < price ? "disabled" : ""}>Buy skill<span>${money(price)}</span></button></div>`;
+      }
+      if (slot >= 0) return `<div class="card skill active" style="--c:${color}">${top}<div class="pickhint">Active in slot ${slot + 1}</div></div>`;
+      if (this.swapSkill === id) {
+        // both slots are taken: which skill does it replace?
+        const choices = g.skills.map((cur, i) => `<button data-act="swapskill" data-slot="${i}">
+          Slot ${i + 1}: ${cur ? `${SKILL_INFO[cur].icon} ${SKILL_INFO[cur].short}` : "empty"}</button>`).join("");
+        return `<div class="card skill asking" style="--c:${color}">${top}
+          <div class="pickhint">Swap for which skill?</div><div class="slotrow">${choices}</div>
+          <button class="ghost" data-act="swapcancel">Cancel</button></div>`;
+      }
+      // the whole card is a button: click it to make the skill active
+      return `<button class="card skill pick" data-act="pickskill" data-skill="${id}" style="--c:${color}">${top}<div class="pickhint">Click to make active</div></button>`;
     };
     const slotLine = `<div class="card slots-now"><h3>Your skill slots</h3>${g.skills.map((id, i) =>
       `<div class="slotnow"><b>Slot ${i + 1}</b> ${keyOf(i)} <span>${id ? `${SKILL_INFO[id].icon} ${SKILL_INFO[id].name}` : "empty"}</span></div>`).join("")}
-      <p class="hint">You can have two skills ready at a time. Pick Slot 1 or 2 on a skill you own to swap.</p></div>`;
+      <p class="hint">You can have two skills ready at a time. Click a skill you own to make it active.</p></div>`;
     const skills = slotLine
       + skillCard("boost", "#ff8a1e", BOOST.price, "boost", `Drive twice as fast for ${BOOST.duration} s, once every ${BOOST.cooldown} s. Uses ${BOOST.fuel}× fuel while it burns.`)
       + skillCard("scanner", "#3fd6c4", SCANNER.price, "buyscan", `A sonar pulse: for ${SCANNER.duration} s you see ores, gems, gas pockets and lava up to ${SCANNER.radius} tiles away, even in the dark. Once every ${SCANNER.cooldown} s.`)
@@ -1092,14 +1105,27 @@ export class UI {
         }
         break;
       }
-      case "equip": {
-        const slot = Number(btn.dataset.slot), id = btn.dataset.skill as SkillId;
-        // pressing the slot a skill is already in takes it out
-        g.equipSkill(slot, g.skills[slot] === id ? null : id);
-        this.refreshHint();
-        this.save("local");
+      case "pickskill": {
+        const id = btn.dataset.skill as SkillId, free = g.skills.indexOf(null);
+        if (free >= 0) {
+          g.equipSkill(free, id);
+          this.toast(`${SKILL_INFO[id].name} is active in slot ${free + 1}`, "good");
+          this.refreshHint();
+          this.save("local");
+        } else this.swapSkill = id; // both slots full: ask which one to replace
         break;
       }
+      case "swapskill": {
+        const id = this.swapSkill, slot = Number(btn.dataset.slot);
+        this.swapSkill = null;
+        if (id && g.equipSkill(slot, id)) {
+          this.toast(`${SKILL_INFO[id].name} is active in slot ${slot + 1}`, "good");
+          this.refreshHint();
+          this.save("local");
+        }
+        break;
+      }
+      case "swapcancel": this.swapSkill = null; break;
       case "buyscan": if (g.buyScanner()) { this.toast("Scanner unlocked!", "good"); this.refreshHint(); this.save("shop"); } break;
       case "buyover": if (g.buyOverdrive()) { this.toast("Overdrive Drill unlocked!", "good"); this.refreshHint(); this.save("shop"); } break;
       case "boost": if (g.buyBoost()) { this.toast("Turbo Boost unlocked!", "good"); this.refreshHint(); this.save("shop"); } break;
@@ -1109,7 +1135,7 @@ export class UI {
       case "sellall": this.toast(`Sold everything for ${money(g.sell())}`, "good"); this.save("shop"); break;
       case "tool": if (g.buyTool(btn.dataset.id as ToolId)) { this.toast(`Bought a ${ITEMS[btn.dataset.id as ItemId].name}`, "good"); this.save("shop"); } break;
       case "mtab": this.marketTab = btn.dataset.tab as "buy" | "sell" | "teleports"; break;
-      case "gtab": this.garageTab = btn.dataset.tab as "upgrades" | "skills"; break;
+      case "gtab": this.garageTab = btn.dataset.tab as "upgrades" | "skills"; this.swapSkill = null; break;
       case "towcable": if (g.buyTowCable()) { this.toast("Tow cable bought: pull a stranded teammate up with Use.", "good"); this.save("shop"); } break;
       case "tpb":
         if (g.teleportBeacon(Number(btn.dataset.i))) {
