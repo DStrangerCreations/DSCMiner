@@ -2,7 +2,7 @@
 // The tank moves one tile at a time in four directions and turns to face where it goes.
 import {
   BEACONS, BOOST, CRACK_HEAL, DAY, DYNAMITE, FUEL, GAS_BLAST, HEAT, HULL, JERRYCAN_FUEL, LED, MAX_LEVEL, PHYS, REPAIR_KIT_HULL,
-  START_MONEY, STEPS, TOOL_PRICE, TOW_CABLE, UPGRADES, armorWear, cargoSlots, drillPower, heatFactor, speedBonus, tankLiters,
+  START_MONEY, STEPS, TOOL_PRICE, TOW_CABLE, UPGRADES, armorWear, cargoSlots, drillPower, enginePower, heatFactor, speedBonus, tankLiters,
   upgradePrice, type Levels, type UpgradeKey,
 } from "./config";
 import { ACHIEVEMENTS, newStats, tiersReached, type AchievementDef, type Stats } from "./achievements";
@@ -214,7 +214,7 @@ export class Game {
     this.world = new World(seed);
     this.mode = mode;
     this.money = mode === "creative" ? 1e9 : START_MONEY;
-    this.levels = { drill: 0, armor: 0, tank: 0, cargo: 0, cooling: 0 };
+    this.levels = { drill: 0, engine: 0, armor: 0, tank: 0, cargo: 0, cooling: 0 };
     // everyone who is playing starts over with a new tank
     this.players = this.players.map((p) => new Tank(p.remote));
     this.mateSave = null;
@@ -322,7 +322,7 @@ export class Game {
     // version 1 had 6 levels per part; now every tier takes 3 upgrades
     const scale = s.v === 1 ? STEPS : 1;
     const lv = (n?: number) => Math.min(MAX_LEVEL, Math.max(0, Math.floor((n ?? 0) * scale)));
-    this.levels = { drill: lv(l.drill), armor: lv(l.armor), tank: lv(l.tank), cargo: lv(l.cargo), cooling: lv(l.cooling) };
+    this.levels = { drill: lv(l.drill), engine: lv(l.engine), armor: lv(l.armor), tank: lv(l.tank), cargo: lv(l.cargo), cooling: lv(l.cooling) };
     this.slots = emptySlots();
     if (Array.isArray(s.slots)) this.slots = okSlots(s.slots);
     else for (const id of s.inv ?? []) if (id in ITEMS) this.addItem(id); // older saves: a flat list
@@ -372,7 +372,7 @@ export class Game {
     const l: Partial<Levels> = s.levels ?? {};
     const lv = (n: unknown, def: number) => Math.floor(num(n, 0, MAX_LEVEL, def));
     this.levels = {
-      drill: lv(l.drill, this.levels.drill), armor: lv(l.armor, this.levels.armor), tank: lv(l.tank, this.levels.tank),
+      drill: lv(l.drill, this.levels.drill), engine: lv(l.engine, this.levels.engine), armor: lv(l.armor, this.levels.armor), tank: lv(l.tank, this.levels.tank),
       cargo: lv(l.cargo, this.levels.cargo), cooling: lv(l.cooling, this.levels.cooling),
     };
     this.clock = num(s.clock, 0, 1e9, this.clock);
@@ -566,8 +566,8 @@ export class Game {
     }
   }
 
-  /** Extra driving speed from the best upgrades (see config). */
-  get speedBonus() { return speedBonus(this.levels); }
+  /** Driving speed from the engine, times the Prismarine bonus (see config). */
+  get speedBonus() { return enginePower(this.levels.engine) * speedBonus(this.levels); }
 
   /** Can the tank go up from where it is? Underground it drives up an open tunnel or drills into the rock above. */
   private canClimb(): boolean {

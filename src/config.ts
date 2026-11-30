@@ -17,7 +17,7 @@ const TIER_END = TIER_STEPS.map((_, t) => TIER_STEPS.slice(0, t + 1).reduce((a, 
 export const MAX_LEVEL = TIER_END[TIER_END.length - 1]; // 26 upgrades per part
 export const PRISMARINE = TIER_NAMES.indexOf("Prismarine");
 
-export type UpgradeKey = "drill" | "armor" | "tank" | "cargo" | "cooling";
+export type UpgradeKey = "drill" | "engine" | "armor" | "tank" | "cargo" | "cooling";
 export type Levels = Record<UpgradeKey, number>;
 
 /** The material tier a level belongs to (0 = stock, 1-3 = copper, 4-6 = iron, … 22-26 = prismarine). */
@@ -39,6 +39,8 @@ const per = (tiers: number[]) => (level: number) => {
 const OBS = 1.1, PRISM = 1.25;
 /** Dig speed multiplier. */
 export const drillPower = per([1, 1.45, 2, 2.7, 3.6, 4.8, 6.4, 6.4 * OBS, 6.4 * OBS * PRISM]);
+/** Driving and climbing speed multiplier from the engine. */
+export const enginePower = per([1, 1.07, 1.14, 1.22, 1.3, 1.4, 1.5, 1.5 * OBS, 1.5 * OBS * PRISM]);
 /** Share of the underground wear that still reaches the tank (less is better). */
 export const armorWear = per([1, 0.78, 0.6, 0.46, 0.35, 0.27, 0.2, 0.2 / OBS, 0.2 / OBS / PRISM]);
 /** Fuel tank size in litres. */
@@ -65,6 +67,7 @@ export interface UpgradeDef {
 
 export const UPGRADES: UpgradeDef[] = [
   { key: "drill", name: "Drill", blurb: "Cracks and breaks rock faster.", mult: 1.1, stat: (l) => `${drillPower(l).toFixed(2)}× dig speed` },
+  { key: "engine", name: "Engine", blurb: "Drives and climbs faster through your tunnels.", mult: 1.05, stat: (l) => `${enginePower(l).toFixed(2)}× speed` },
   { key: "armor", name: "Armor", blurb: "Your tank wears down slower underground.", mult: 1, stat: (l) => `${Math.round((1 - armorWear(l)) * 100)}% less wear` },
   { key: "tank", name: "Fuel Tank", blurb: "Stay down longer before you run dry.", mult: 0.8, stat: (l) => `${tankLiters(l)} L tank` },
   { key: "cargo", name: "Cargo Hold", blurb: "Carry more blocks, ore and gems.", mult: 0.9, stat: (l) => `${cargoSlots(l)} items` },

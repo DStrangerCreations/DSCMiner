@@ -42,9 +42,9 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - **Inventory (`I`):** 3 rows of 10 slots; items of the same kind stack. The Cargo Hold decides how many items you
   can carry in total. Drag a stack to another slot to sort, drag it out of the grid to drop all of it,
   or right-click → Drop… to drop a number of them. On a phone a tap opens that menu.
-- **Upgrades**: Drill, Armor, Fuel Tank and Cargo Hold, going Copper → Iron → Gold → Emerald → Amethyst → Cobalt
+- **Upgrades**: Drill, Engine (driving and climbing speed), Armor, Fuel Tank, Cargo Hold and Cooling, going Copper → Iron → Gold → Emerald → Amethyst → Cobalt
   → Obsidian (3 upgrades per tier) → Prismarine (5 upgrades). Obsidian is 10% better than Cobalt at everything,
-  Prismarine another 25%, and once all five parts have at least one
+  Prismarine another 25%, and once all six parts have at least one
   Prismarine upgrade the tank drives 1.2× as fast.
 - **Cooling** (fifth upgrade): below 3000 m the heat wears your hull, and lava burns it hard while you stand next
   to it. Cooling cuts both.

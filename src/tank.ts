@@ -3,6 +3,7 @@
 // Every upgrade changes its own part (shape and colour per material tier):
 //   drill → drill + turret    armor → hull, skirts and plates    tank → fuel drums    cargo → hopper on the back
 //   cooling → the radiator on the hull side and the engine grille on the back deck
+//   engine → exhaust stacks behind the turret (side) and the exhaust pipes on the back deck (top)
 // A paint job from the paint shop overrides the colour of a part, but not its shape.
 import { TIER_COLORS, tierOf } from "./config";
 import type { Paintjob, PaintPart } from "./paint";
@@ -14,6 +15,7 @@ export interface TankLook {
   tank: number;
   cargo: number;
   cooling?: number;
+  engine?: number;
   angle: number; // 0 = facing right, π/2 = down, π = left, -π/2 = up
   /** Seen from above (underground) instead of from the side. Left out: decided by the angle. */
   top?: boolean;
@@ -31,7 +33,7 @@ const STOCK: Record<PaintPart, string> = {
 };
 let paint: Paintjob = {};
 /** The real tier of each upgrade. Shapes stop growing at Cobalt (tier 6); Obsidian and Prismarine only change the colour. */
-let real = { drill: 0, armor: 0, tank: 0, cargo: 0, cooling: 0 };
+let real = { drill: 0, armor: 0, tank: 0, cargo: 0, cooling: 0, engine: 0 };
 const SHAPE_MAX = 6;
 const UPGRADE_OF: Record<PaintPart, keyof typeof real> = { hull: "armor", turret: "drill", drill: "drill", tracks: "armor", drums: "tank", hopper: "cargo" };
 /** The colour of an upgrade tier, from the real (not the shape) tier of that upgrade. */
@@ -43,7 +45,7 @@ const colorOf = (part: PaintPart, tier: number) => paint[part] ?? (tier === 0 ? 
 /** Draws the tank centred on (cx, cy); `u` is one tile in pixels. The body fits in one tile. */
 export function drawTank(g: CanvasRenderingContext2D, cx: number, cy: number, u: number, L: TankLook) {
   paint = L.paint ?? {};
-  real = { drill: tierOf(L.drill), armor: tierOf(L.armor), tank: tierOf(L.tank), cargo: tierOf(L.cargo), cooling: tierOf(L.cooling ?? 0) };
+  real = { drill: tierOf(L.drill), armor: tierOf(L.armor), tank: tierOf(L.tank), cargo: tierOf(L.cargo), cooling: tierOf(L.cooling ?? 0), engine: tierOf(L.engine ?? 0) };
   const shape = (t: number) => Math.min(SHAPE_MAX, t);
   const T = { drill: shape(real.drill), armor: shape(real.armor), tank: shape(real.tank), cargo: shape(real.cargo) };
   // the body is drawn a bit smaller than a tile, the drill a bit bigger, so the drill stands out
@@ -63,6 +65,7 @@ export function drawTank(g: CanvasRenderingContext2D, cx: number, cy: number, u:
   g.scale(S, S);
   if (fromAbove) topView(g, T, L);
   else {
+    exhaust(g, Math.min(SHAPE_MAX, real.engine));
     drums(g, T.tank, L.fuel);
     tracks(g, L.track, T.armor);
     hull(g, T.armor);
@@ -302,6 +305,22 @@ function hull(g: CanvasRenderingContext2D, tier: number) {
   }
 }
 
+/** Exhaust stacks sticking up at the back: one more (and taller) as the engine gets better, with a hot tip. */
+function exhaust(g: CanvasRenderingContext2D, tier: number) {
+  const col = tier === 0 ? "#4a4d56" : tierColor("engine");
+  const n = 1 + Math.floor(tier / 3);
+  for (let i = 0; i < n; i++) {
+    const x = -0.36 + i * 0.065, h = 0.12 + tier * 0.012 - i * 0.02, top = -0.05 - h;
+    g.fillStyle = shade(col, -0.25);
+    g.fillRect(x, top, 0.045, h + 0.02);
+    g.fillStyle = shade(col, 0.2);
+    g.fillRect(x, top, 0.015, h + 0.02);
+    // the scorched tip
+    g.fillStyle = tier >= 5 ? "#ff8a1e" : "#1b1d23";
+    g.fillRect(x - 0.006, top - 0.012, 0.057, 0.018);
+  }
+}
+
 /** The radiator on the side of the hull: more fins and a frame as the cooling gets better. */
 function radiator(g: CanvasRenderingContext2D, tier: number) {
   const col = tier === 0 ? "#3a3d46" : tierColor("cooling");
@@ -499,9 +518,12 @@ function topView(g: CanvasRenderingContext2D, T: { drill: number; armor: number;
   g.fillStyle = cc;
   const louvres = 5 + Math.floor(cool / 2);
   for (let k = 0; k < louvres; k++) g.fillRect(-0.415, -0.11 + (k * 0.22) / louvres, 0.12, 0.016);
-  g.fillStyle = "#2a2d35";
-  rivet(g, -0.44, -0.15, 0.022, "#2a2d35");
-  rivet(g, -0.44, 0.15, 0.022, "#2a2d35");
+  // exhaust pipes: bigger and in the engine's colour as it gets better
+  const eng = Math.min(SHAPE_MAX, real.engine), ec = eng === 0 ? "#2a2d35" : tierColor("engine");
+  rivet(g, -0.44, -0.15, 0.022 + eng * 0.003, ec);
+  rivet(g, -0.44, 0.15, 0.022 + eng * 0.003, ec);
+  rivet(g, -0.44, -0.15, 0.01 + eng * 0.0015, "#14151a");
+  rivet(g, -0.44, 0.15, 0.01 + eng * 0.0015, "#14151a");
 
   // fuel drums lying along both sides at the back, strapped down
   const dc = colorOf("drums", T.tank);
