@@ -523,3 +523,16 @@ kbd.py { background: #e8a700; color: #1a1300; }
 .buyrow.smelt button { min-width: 74px; }
 /* rows with two buttons: smelt 1 / all, and teleport / remove a lift beacon */
 .buyrow.smelt, .buyrow.tp { grid-template-columns: 40px 1fr auto auto; }
+
+/* residents: today's offer, the SOS line and the list of townsfolk */
+.offer { margin: 4px 0 8px; padding: 8px 12px; border-radius: 10px; background: #2a2414; border: 1px solid var(--yellow); color: var(--yellow); font-weight: 700; font-size: 13px; }
+.sos { margin: 4px 0 8px; padding: 8px 12px; border-radius: 10px; background: #2a1414; border: 1px solid var(--red); color: #ffd0d0; font-weight: 700; font-size: 13px; }
+.folk { list-style: none; padding: 0; margin: 4px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.folk li { padding: 7px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); display: grid; }
+.folk small { color: var(--dim); font-size: 11px; }
+/* depth meter pins: an SOS and a tip */
+.dm-pin { position: absolute; right: 14px; transform: translateY(-50%); pointer-events: none; }
+.dm-pin b { display: inline-block; padding: 1px 5px; border-radius: 6px; font: 800 10px system-ui; }
+.dm-pin.sos b { background: #e0483a; color: #fff; animation: blink .8s steps(2) infinite; }
+.dm-pin.tip b { background: #3a2f10; color: #ffd21f; font-size: 11px; }
+.icon.molei { display: grid; place-items: center; font-size: 20px; }

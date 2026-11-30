@@ -159,6 +159,13 @@ export const JERRYCAN_FUEL = 0.25;
  * after a hit it dives and comes back `back` s later. It shows up `every` s or so while you're in The Core.
  */
 export const WORM = { hp: 12, length: 7, step: 0.45, spit: 4, bite: 12, biteEvery: 1.6, water: 2, dynamite: 4, back: 8, every: 25, reward: 5000 };
+/**
+ * Lost miners: from `from` rows deep (1500 m) on, each morning there is a `chance` that someone is trapped in a
+ * cave; bringing them up pays `base` + `perRow` per row of depth. Residents give a discount (`pct` range) or a tip.
+ */
+export const RESCUE = { from: 300, chance: 0.35, base: 200, perRow: 1.5, offerChance: 0.65, pct: [0.15, 0.3] };
+/** The mole (Market): three levels, each sniffs further: level 1 fossils and crates, 2 also gems, 3 also rich ore. */
+export const MOLE = { prices: [5000, 8000, 15000], range: [15, 20, 25] };
 /** Pressing the horn again only works after this many seconds. */
 export const HORN_GAP = 0.8;
 /** Lava runs into tunnels you open next to it: one block every `step` seconds, at most `reach` blocks from where it was. */

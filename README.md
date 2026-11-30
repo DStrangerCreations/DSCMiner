@@ -79,6 +79,13 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - **Smelter:** 5 ore and 1 coal make a bar (copper, iron, silver, gold, cobalt) worth 1.5× the ore that went in.
 - **Paint Shop:** colours per part, a sticker for the hull (star, lightning, heart, flames, skull, DSC) and a horn
   (classic, big truck, clown, little tune). Honk with `H` (`Y` on a controller); online your friend hears it too.
+- **Lost miners:** from 1500 m on, a miner sometimes gets trapped in a little cave (an SOS pin on the depth meter).
+  Dig to them, let them grab your Tow Cable and drive up to the surface for a reward. They come to live in town:
+  they walk around the shops, wave when you pass, and in the morning one of them may give you a discount (fuel,
+  repairs or Market items) or a tip where a crate is buried. The Contract Office lists everyone you rescued.
+- **The mole** (Market, €5,000): rides on the back of your tank and points an arrow at what it smells: fossil
+  stones and crates (level 1, 15 blocks), also gems (level 2, 20 blocks) and rich ore (level 3, 25 blocks), and a
+  trapped miner. It wears a hat from the Paint Shop.
 - **The Magma Worm** lives in The Core: it swims through the lava, pushes lava at you and bites when it's close.
   The Water Cannon (on the lava it's in) and dynamite (close to it) hurt it; after every hit it dives and comes back.
   Beat it for €5,000 and the Magma paint colour.

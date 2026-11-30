@@ -10,7 +10,7 @@ import { BEACONS, SKILL_IDS, SKILL_SLOTS, TOOL_PRICE, UPGRADES, type SkillId } f
 import { cloud } from "./cloud";
 import { DIRS, Tank, type Dir, type Floater, type Game, type SaveData, type Tone } from "./game";
 import { BARS, ITEMS } from "./items";
-import { PAINT_PARTS, hornById, stickerById } from "./paint";
+import { PAINT_PARTS, hornById, moleHatById, stickerById } from "./paint";
 import { AIR, H, LAVA, LAYERS, SUPPORT, W } from "./world";
 
 const ICE: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
@@ -44,6 +44,9 @@ const COMMANDS: Record<string, (a: unknown[]) => unknown[] | null> = {
   tryWater: () => [],
   buyWater: () => [],
   honk: () => [],
+  buyMole: () => [],
+  buyMoleHat: (a) => (typeof a[0] === "string" && moleHatById(a[0]) ? [a[0]] : null),
+  setMoleHat: (a) => (a[0] === null || (typeof a[0] === "string" && moleHatById(a[0])) ? [a[0]] : null),
   smelt: (a) => (typeof a[0] === "string" && BARS.some((b) => b.bar === a[0]) && isInt(a[1], 1, 100) ? [a[0], a[1]] : null),
   buySticker: (a) => (typeof a[0] === "string" && stickerById(a[0]) ? [a[0]] : null),
   setSticker: (a) => (a[0] === null || (typeof a[0] === "string" && stickerById(a[0])) ? [a[0]] : null),

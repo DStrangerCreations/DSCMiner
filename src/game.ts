@@ -1,18 +1,19 @@
 // Game state and rules: driving, digging, fuel, wear, cargo, the shops, time of day and achievements.
 // The tank moves one tile at a time in four directions and turns to face where it goes.
 import {
-  BEACONS, BEACON_REMOVE, HORN_GAP, WORM, BOOST, CONTRACT_BONUS, CRACK_HEAL, LAVA_FLOW, MAX_LED, METERS_PER_TILE, WATER, levelName, OVERDRIVE, SCANNER, SKILL_IDS, SKILL_SLOTS, type SkillId, DAY, DYNAMITE, FUEL, GAS_BLAST, HEAT, HULL, JERRYCAN_FUEL, LED, MAX_LEVEL, PHYS, REPAIR_KIT_HULL,
+  BEACONS, BEACON_REMOVE, HORN_GAP, MOLE, RESCUE, WORM, BOOST, CONTRACT_BONUS, CRACK_HEAL, LAVA_FLOW, MAX_LED, METERS_PER_TILE, WATER, levelName, OVERDRIVE, SCANNER, SKILL_IDS, SKILL_SLOTS, type SkillId, DAY, DYNAMITE, FUEL, GAS_BLAST, HEAT, HULL, JERRYCAN_FUEL, LED, MAX_LEVEL, PHYS, REPAIR_KIT_HULL,
   MAX_SKILL_LEVEL, PRISMARINE, SKILL_UPGRADE, START_MONEY, STEPS, tierOf, TOOL_PRICE, TOW_CABLE, UPGRADES, armorWear, cargoSlots, drillPower, enginePower, heatFactor, speedBonus, tankLiters,
   upgradePrice, type Levels, type UpgradeKey,
 } from "./config";
 import { ACHIEVEMENTS, newStats, rewardOf, tiersReached, type AchievementDef, type Stats } from "./achievements";
 import { BARS, ITEMS, ITEM_ORDER, RELICS, SMELT, type ItemId } from "./items";
+import { MINER_NAMES, SHOP_NAMES, type LostMiner, type Offer, type Resident } from "./residents";
 import {
   AIR, BUILDINGS, CORE, DEPTH, FOSSIL, GAS, H, LAVA, LAYERS, freshTile, METEORITE, ROCKS, SUPPORT, drillNeeded, isOre, partOf, decodeDug, encodeWorld, MARKET_DOOR, SPAWN_COL, SURF, W, World, diggable,
   hardnessOf, itemOf, layerOf, materialAt,
   type Building,
 } from "./world";
-import { FREE_PAINTS, PAINTS, PAINT_PARTS, hornById, paintById, stickerById, type PaintPart, type Paintjob } from "./paint";
+import { FREE_PAINTS, PAINTS, PAINT_PARTS, hornById, moleHatById, paintById, stickerById, type PaintPart, type Paintjob } from "./paint";
 
 export type Dir = "left" | "right" | "up" | "down";
 export const DIRS: Record<Dir, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
@@ -65,6 +66,10 @@ export interface SaveData {
   stickers?: string[]; horns?: string[]; sticker?: string | null; horn?: string;
   /** The Magma Worm was beaten. */
   worm?: boolean;
+  /** Rescued miners living in town, the miner trapped right now, and today's offer from a resident. */
+  residents?: Resident[]; lost?: LostMiner | null; offer?: Offer | null;
+  /** The mole: its level (0 = none), the hats bought and the one it wears. */
+  mole?: number; moleHats?: string[]; moleHat?: string | null;
 }
 /** One tank as it is saved. */
 /** A market contract: deliver `n` of `item` until the end of day `until` for `reward`. */
@@ -204,6 +209,16 @@ export class Game {
   /** Stickers and horns bought (shared); each tank shows its own. */
   stickers: string[] = [];
   horns: string[] = ["classic"];
+  /** Rescued miners living in town (they give tips and discounts). */
+  residents: Resident[] = [];
+  /** A miner trapped in a cave right now, waiting to be pulled up on the tow cable. */
+  lost: LostMiner | null = null;
+  /** Today's tip or discount from a resident. */
+  offer: Offer | null = null;
+  /** The mole riding on the tank: level 0 (none) to 3, its hats, and the hat it wears. */
+  mole = 0;
+  moleHats: string[] = [];
+  moleHat: string | null = null;
   /** The Magma Worm was beaten (it doesn't come back). */
   wormBeaten = false;
   /** The Magma Worm while it's out: its body (head first), health and timers. Not saved: it comes back. */
@@ -329,6 +344,12 @@ export class Game {
     this.wormBeaten = false;
     this.worm = null;
     this.wormHp = WORM.hp;
+    this.residents = [];
+    this.lost = null;
+    this.offer = null;
+    this.mole = 0;
+    this.moleHats = [];
+    this.moleHat = null;
     this.cracks.clear();
     this.players.forEach((_, i) => this.as(i, () => this.toSpawn(i ? SPAWN_COL - 2 : SPAWN_COL)));
   }
@@ -468,6 +489,7 @@ export class Game {
     this.wormBeaten = !!s.worm;
     this.worm = null;
     this.wormHp = WORM.hp;
+    this.applyFriends(s, sameSize);
     this.sticker = typeof s.sticker === "string" && this.stickers.includes(s.sticker) ? s.sticker : null;
     this.horn = typeof s.horn === "string" && this.horns.includes(s.horn) ? s.horn : "classic";
     this.paint = okPaint(s.paint);
@@ -493,6 +515,8 @@ export class Game {
       crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: copy(c.slots), ...(c.money ? { money: c.money } : {}) })),
       paint: { ...p1.paint }, paints: [...this.paints], skills: [...p1.skills],
       stickers: [...this.stickers], horns: [...this.horns], sticker: p1.sticker, horn: p1.horn, worm: this.wormBeaten,
+      residents: this.residents.map((r) => ({ ...r })), lost: this.lost ? { ...this.lost, carriedBy: null } : null, offer: this.offer ? { ...this.offer } : null,
+      mole: this.mole, moleHats: [...this.moleHats], moleHat: this.moleHat,
       contracts: this.contracts.map((c) => ({ ...c })), contractDay: this.contractDay, prestige: this.prestige, savedAt: Date.now(),
       ...(mate ? { mate } : {}),
     };
@@ -505,6 +529,7 @@ export class Game {
       overdrive: this.overdriveOwned, water: this.waterOwned, skillLevel: this.skillLevel, paints: this.paints, tow: this.towCable,
       beacons: this.beacons, contracts: this.contracts, prestige: this.prestige, checkpoints: this.checkpoints,
       stickers: this.stickers, horns: this.horns, worm: this.wormBeaten,
+      residents: this.residents, lost: this.lost, offer: this.offer, mole: this.mole, moleHats: this.moleHats, moleHat: this.moleHat,
       crates: this.crates.map((c) => ({ c: c.c, r: c.r, slots: c.slots, ...(c.money ? { money: c.money } : {}) })),
     };
   }
@@ -533,6 +558,7 @@ export class Game {
     if (Array.isArray(s.stickers)) this.stickers = okList(s.stickers, (id) => !!stickerById(id));
     if (Array.isArray(s.horns)) this.horns = [...new Set(["classic", ...okList(s.horns, (id) => !!hornById(id))])];
     if (typeof s.worm === "boolean") this.wormBeaten = s.worm;
+    if ("residents" in s || "lost" in s || "mole" in s) this.applyFriends(s, true, true);
     if (s.checkpoints && typeof s.checkpoints === "object") {
       const cp: Record<number, [number, number]> = {};
       for (const [k, v] of Object.entries(s.checkpoints)) {
@@ -555,6 +581,8 @@ export class Game {
   }
 
   private toSpawn(col = SPAWN_COL) {
+    // a teleport or a respawn doesn't bring a trapped miner along: they slip off the cable
+    if (this.lost) this.letGoOfMiner();
     this.col = col;
     this.row = SURF - 1;
     this.move = null;
@@ -634,7 +662,10 @@ export class Game {
     if (!puppet) {
       this.updateFlows(dt);
       this.updateWorm(dt);
-      if (this.day !== this.contractDay) this.newContracts();
+      if (this.day !== this.contractDay) {
+        if (this.contractDay !== 0) this.morning();
+        this.newContracts();
+      }
       if (this.glint && this.time > this.glint.until) this.glint = null;
       const under = this.players.findIndex((p, i) => !p.stranded && this.as(i, () => this.underground));
       if (under >= 0 && !this.creative && (this.eventTimer -= dt) <= 0) {
@@ -875,6 +906,7 @@ export class Game {
   private arrived() {
     const d = this.row - SURF;
     if (d > this.stats.deepest) this.stats.deepest = d;
+    this.rescueCheck();
     const l = layerOf(this.row);
     if (l > 0 && !this.checkpoints[l]) this.checkpoints[l] = [this.col, this.row];
     if (l > 0 && !this.stats.layers.includes(l)) {
@@ -1088,6 +1120,7 @@ export class Game {
   }
 
   private explode() {
+    this.letGoOfMiner();
     for (let i = 0; i < 40; i++) {
       const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 5;
       this.particles.push({
@@ -1457,8 +1490,8 @@ export class Game {
 
   /** Market price of an item; dynamite costs more for every layer you have reached. */
   toolPrice(id: ToolId) {
-    if (id !== "dynamite") return TOOL_PRICE[id];
-    return TOOL_PRICE.dynamite + DYNAMITE.perLayer * layerOf(SURF + this.stats.deepest);
+    const base = id !== "dynamite" ? TOOL_PRICE[id] : TOOL_PRICE.dynamite + DYNAMITE.perLayer * layerOf(SURF + this.stats.deepest);
+    return Math.round(base * this.discount("market"));
   }
 
   buyTool(id: ToolId): boolean {
@@ -1679,12 +1712,185 @@ export class Game {
 
   /** Puts the tank on a spot it teleports to; the spot is opened up if it was filled in since. */
   private jumpTo(c: number, r: number) {
+    this.letGoOfMiner();
     if (this.world.get(c, r) !== AIR) this.setTile(c, r, AIR);
     this.col = c;
     this.row = r;
     this.move = this.dig = null;
     this.dir = "down";
     this.dropTow();
+  }
+
+  // ---------------------------------------------------------------- lost miners and residents
+
+  /** Price factor at a shop today: 1, or less when a resident gave a discount there. */
+  discount(shop: "fuel" | "garage" | "market"): number {
+    const o = this.offer;
+    return o && o.kind === shop && o.day === this.day ? 1 - o.pct : 1;
+  }
+
+  /** Every morning: maybe a miner gets trapped somewhere you can reach, and maybe a resident offers something. */
+  private morning() {
+    if (this.creative) return;
+    if (!this.lost && this.stats.deepest >= RESCUE.from && Math.random() < RESCUE.chance) this.trapMiner();
+    this.offer = null;
+    if (this.residents.length && Math.random() < RESCUE.offerChance) {
+      const by = this.residents[Math.floor(Math.random() * this.residents.length)];
+      const kinds = ["fuel", "garage", "market", "tip"] as const;
+      const kind = kinds[Math.floor(Math.random() * kinds.length)];
+      if (kind === "tip") {
+        const spot = this.tipCrate();
+        if (spot) {
+          this.offer = { by: by.name, kind, pct: 0, c: spot[0], r: spot[1], day: this.day };
+          this.onToast(`☀ ${by.name}: "I once hid a crate at ${(spot[1] - SURF) * METERS_PER_TILE} m. Look for the glow!" (marked on your depth meter)`, "good");
+        }
+      } else {
+        const pct = Math.round((RESCUE.pct[0] + Math.random() * (RESCUE.pct[1] - RESCUE.pct[0])) * 20) / 20;
+        this.offer = { by: by.name, kind, pct, c: 0, r: 0, day: this.day };
+        this.onToast(`☀ ${by.name}: "${Math.round(pct * 100)}% off ${SHOP_NAMES[kind]} today, just for you!"`, "good");
+      }
+    }
+  }
+
+  /** A miner gets trapped in a small cave somewhere between half your depth and a bit deeper than you've been. */
+  private trapMiner() {
+    const used = new Set([...this.residents.map((r) => r.name)]);
+    const names = MINER_NAMES.filter((n) => !used.has(n));
+    const name = names.length ? names[Math.floor(Math.random() * names.length)] : `Miner ${this.residents.length + 1}`;
+    for (let tries = 0; tries < 60; tries++) {
+      const r = SURF + Math.floor(this.stats.deepest * 0.5 + Math.random() * (this.stats.deepest * 0.5 + 40));
+      const c = 6 + Math.floor(Math.random() * (W - 12));
+      if (r > SURF + DEPTH - 6 || r < SURF + 40) continue;
+      // a 3×2 pocket of rock, with no lava or gas around it
+      let ok = true;
+      for (let rr = r - 2; rr <= r + 1 && ok; rr++) for (let cc = c - 2; cc <= c + 2 && ok; cc++) {
+        const t = this.world.get(cc, rr);
+        if (t === LAVA || t === GAS || t === AIR) ok = false;
+      }
+      if (!ok) continue;
+      for (let rr = r - 1; rr <= r; rr++) for (let cc = c - 1; cc <= c + 1; cc++) this.setTile(cc, rr, AIR);
+      this.lost = { c, r, name, look: Math.floor(Math.random() * 1440), carriedBy: null };
+      this.onToast(`📡 SOS! ${name} is trapped at ${(r - SURF) * METERS_PER_TILE} m. Dig there and pull them up with a Tow Cable.`, "warn");
+      return;
+    }
+  }
+
+  /** A resident's tip: a crate with some money and ore buried at a depth you know, marked on the depth meter. */
+  private tipCrate(): [number, number] | null {
+    for (let tries = 0; tries < 40; tries++) {
+      const r = SURF + 40 + Math.floor(Math.random() * Math.max(20, this.stats.deepest - 40));
+      const c = 3 + Math.floor(Math.random() * (W - 6));
+      if (!ROCKS.includes(this.world.get(c, r)) || this.crates.some((k) => k.c === c && k.r === r)) continue;
+      const ores = (Object.keys(ORE_FROM) as ItemId[]).filter((id) => ORE_FROM[id]! <= r - SURF && ITEMS[id].kind !== "bar" && ITEMS[id].value <= ITEMS[CRATE.best].value);
+      const slots = emptySlots();
+      slots[0] = { id: ores[Math.floor(Math.random() * ores.length)] ?? "coal", n: 1 + Math.floor(Math.random() * CRATE.items) };
+      this.setTile(c, r, AIR);
+      this.crates.push({ c, r, slots, money: Math.min(CRATE.money, Math.round((80 + (r - SURF) * 0.2) / 10) * 10) });
+      return [c, r];
+    }
+    return null;
+  }
+
+  /** On every tile: next to the trapped miner, they grab the tow cable; on the surface with them, they're rescued. */
+  private rescueCheck() {
+    const m = this.lost;
+    if (!m) return;
+    if (m.carriedBy === null && Math.abs(this.col - m.c) + Math.abs(this.row - m.r) <= 1) {
+      if (this.towCable) {
+        m.carriedBy = this.cur;
+        this.toast(`${m.name} grabs your tow cable! Drive up to the surface.`, "good");
+      } else if (this.time - this.warned.hard > 3) {
+        this.warned.hard = this.time;
+        this.toast(`${m.name} can't climb out alone: buy a Tow Cable at the Market to pull them up.`, "warn");
+      }
+    }
+    if (m.carriedBy === this.cur && this.row < SURF) {
+      const pay = Math.round((RESCUE.base + (m.r - SURF) * RESCUE.perRow) * this.moneyMult);
+      this.money += pay;
+      this.stats.earned += pay;
+      this.residents = [...this.residents, { name: m.name, look: m.look, from: m.r - SURF }];
+      this.lost = null;
+      this.onPing("relic", this.cur);
+      this.toast(`${m.name} is safe! +€${pay.toLocaleString("en-US")}. They'll live in town now and help you out.`, "good");
+    }
+  }
+
+  /** The tank lost the miner on its cable (teleported or destroyed): they're back in their cave. */
+  private letGoOfMiner() {
+    if (this.lost?.carriedBy === this.cur) {
+      this.lost.carriedBy = null;
+      this.toast(`${this.lost.name} slipped off the cable and is back in the cave.`, "warn");
+    }
+  }
+
+  /** Residents, the lost miner, today's offer and the mole from a save or the host, checked. */
+  private applyFriends(s: Partial<SaveData>, sameMine: boolean, live = false) {
+    const okLook = (v: unknown) => (Number.isInteger(v) ? Math.max(0, Math.min(100000, v as number)) : 0);
+    this.residents = Array.isArray(s.residents)
+      ? s.residents.filter((r) => r && typeof r.name === "string").slice(0, 30)
+        .map((r) => ({ name: r.name.slice(0, 20), look: okLook(r.look), from: okLook(r.from) })) : [];
+    const l = s.lost;
+    this.lost = sameMine && l && typeof l.name === "string" && Number.isInteger(l.c) && Number.isInteger(l.r) && l.c > 0 && l.c < W - 1 && l.r > SURF && l.r < SURF + DEPTH
+      ? { c: l.c, r: l.r, name: l.name.slice(0, 20), look: okLook(l.look), carriedBy: live && (l.carriedBy === 0 || l.carriedBy === 1) ? l.carriedBy : null } : null;
+    const o = s.offer;
+    this.offer = o && typeof o.by === "string" && ["fuel", "garage", "market", "tip"].includes(o.kind) && Number.isInteger(o.day)
+      ? { by: o.by.slice(0, 20), kind: o.kind, pct: Math.max(0, Math.min(0.5, Number(o.pct) || 0)), c: okLook(o.c), r: okLook(o.r), day: o.day } : null;
+    this.mole = Number.isInteger(s.mole) ? Math.max(0, Math.min(MOLE.prices.length, s.mole!)) : 0;
+    this.moleHats = okList(s.moleHats, (id) => !!moleHatById(id));
+    this.moleHat = typeof s.moleHat === "string" && this.moleHats.includes(s.moleHat) ? s.moleHat : null;
+  }
+
+  // ---------------------------------------------------------------- the mole
+
+  /** Price of the mole or its next level, or null at the top. */
+  molePrice(): number | null { return this.mole >= MOLE.prices.length ? null : MOLE.prices[this.mole]; }
+
+  buyMole(): boolean {
+    const price = this.molePrice();
+    if (price === null || !this.pay(price)) return false;
+    this.mole++;
+    return true;
+  }
+
+  buyMoleHat(id: string): boolean {
+    const h = moleHatById(id);
+    if (!h || !this.mole || this.moleHats.includes(id) || !this.pay(h.price)) return false;
+    this.moleHats = [...this.moleHats, id];
+    this.moleHat = id;
+    return true;
+  }
+
+  setMoleHat(id: string | null) {
+    if (id === null || this.moleHats.includes(id)) this.moleHat = id;
+  }
+
+  /**
+   * What the mole smells from (col, row): the nearest fossil stone or crate (level 1), gem (level 2) or rich ore
+   * (level 3) within its range, and always a trapped miner. Null when there's nothing (or no mole).
+   */
+  sniff(col: number, row: number): { c: number; r: number; kind: "fossil" | "crate" | "gem" | "ore" | "miner" } | null {
+    if (!this.mole) return null;
+    const R = MOLE.range[this.mole - 1];
+    let best: { c: number; r: number; kind: "fossil" | "crate" | "gem" | "ore" | "miner" } | null = null, bd = Infinity;
+    const consider = (c: number, r: number, kind: "fossil" | "crate" | "gem" | "ore" | "miner") => {
+      const d = Math.hypot(c - col, r - row);
+      if (d <= R && d < bd) { bd = d; best = { c, r, kind }; }
+    };
+    for (const k of this.crates) consider(k.c, k.r, "crate");
+    if (this.lost && this.lost.carriedBy === null) consider(this.lost.c, this.lost.r, "miner");
+    const rich = ITEMS.gold.value;
+    for (let r = Math.max(SURF, row - R); r <= Math.min(SURF + DEPTH - 1, row + R); r++) {
+      for (let c = Math.max(1, col - R); c <= Math.min(W - 2, col + R); c++) {
+        const t = this.world.get(c, r);
+        if (t === FOSSIL) consider(c, r, "fossil");
+        else if (this.mole >= 2 && isOre(t)) {
+          const def = ITEMS[itemOf(t)!];
+          if (def.kind === "gem") consider(c, r, "gem");
+          else if (this.mole >= 3 && def.value >= rich) consider(c, r, "ore");
+        }
+      }
+    }
+    return best;
   }
 
   // ---------------------------------------------------------------- the smelter
@@ -1868,7 +2074,10 @@ export class Game {
     else if (this.paints.includes(id)) this.paint[part] = paintById(id)!.color;
   }
 
-  refuelCost() { return Math.ceil((this.tank - this.fuel) * FUEL.price); }
+  /** What a litre costs today (a resident may give a discount). */
+  get fuelPrice() { return FUEL.price * this.discount("fuel"); }
+
+  refuelCost() { return Math.ceil((this.tank - this.fuel) * this.fuelPrice); }
 
   refuel() {
     const cost = this.refuelCost();
@@ -1876,12 +2085,15 @@ export class Game {
       this.money -= cost;
       this.fuel = this.tank;
     } else {
-      this.fuel += this.money / FUEL.price;
+      this.fuel += this.money / this.fuelPrice;
       this.money = 0;
     }
   }
 
-  repairCost() { return Math.ceil((HULL.max - this.hull) * HULL.repairPrice); }
+  /** What a % of hull costs today (a resident may give a discount). */
+  get repairPrice() { return HULL.repairPrice * this.discount("garage"); }
+
+  repairCost() { return Math.ceil((HULL.max - this.hull) * this.repairPrice); }
 
   repair() {
     const cost = this.repairCost();
@@ -1889,7 +2101,7 @@ export class Game {
       this.money -= cost;
       this.hull = HULL.max;
     } else {
-      this.hull += this.money / HULL.repairPrice;
+      this.hull += this.money / this.repairPrice;
       this.money = 0;
     }
   }

@@ -5,7 +5,8 @@ import { drawSky } from "./sky";
 import { drawTank } from "./tank";
 import { DIRS, type Dir, type Game } from "./game";
 import { crackTex, fossilTex, gasTex, grassTex, lavaTex, materialTex, oreTex, supportTex, wallTex } from "./textures";
-import { AIR, BUILDINGS, DIRT, FOSSIL, GAS, H, LAVA, LAVA_FLOOR, SUPPORT, SURF, W, isOre, itemOf, materialAt, type Building } from "./world";
+import { lookOf } from "./residents";
+import { AIR, BUILDINGS, DIRT, FOSSIL, GAS, H, LAVA, LAVA_FLOOR, PAD0, PAD1, SUPPORT, SURF, W, isOre, itemOf, materialAt, type Building } from "./world";
 import { clamp } from "./util";
 import { settings } from "./settings";
 
@@ -136,6 +137,8 @@ export class Renderer {
     this.tiles(game, camX, camY);
     for (const b of BUILDINGS) this.building(b, b.c0 * ts - camX, SURF * ts - camY, game.nightness);
     for (const c of game.crates) this.crate(c.c * ts - camX, c.r * ts - camY, !!c.money, game.time);
+    this.townsfolk(game, camX, camY);
+    if (game.lost && game.lost.carriedBy === null) this.lostMiner(game, camX, camY);
     game.beacons.forEach(([bc, br]) => this.beacon(bc * ts - camX, br * ts - camY, game.time));
 
     for (const p of game.particles) {
@@ -175,9 +178,22 @@ export class Renderer {
         fill: game.carried / game.cargoCap, fillColors: game.cargoColors(),
         fuel: game.fuel / game.tank,
       });
+      if (game.mole) this.mole(game, i, cx, cy, game.underground);
+      if (game.lost?.carriedBy === i) {
+        const [dc, dr] = DIRS[t.dir], mx = cx - dc * ts * 1.0, my = cy - dr * ts * 1.0;
+        g.strokeStyle = "#2a2d35";
+        g.lineWidth = Math.max(1.5, ts * 0.04);
+        g.beginPath();
+        g.moveTo(cx - dc * ts * 0.4, cy - dr * ts * 0.4);
+        g.lineTo(mx, my - ts * 0.3);
+        g.stroke();
+        this.person(mx, my + ts * 0.42, ts * 0.8, game.lost.look, "hang", game.time, dc < 0 ? -1 : 1);
+      }
     }));
 
     this.darkness(game, camX, camY, spots);
+    // the mole's nose: an arrow towards what it smells
+    if (game.mole) game.players.forEach((t, i) => { if (!t.remote || game.players.length === 1) this.sniffArrow(game, i, camX, camY); });
     game.players.forEach((t, i) => { if (t.scanTime > 0 && !t.remote) this.scan(game, i, camX, camY); });
     if (game.glint) this.glint(game, camX, camY);
     if (game.worm) this.worm(game, camX, camY);
@@ -312,6 +328,447 @@ export class Renderer {
       }
     }
     g.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------------- people and the mole
+
+  /** Where each resident walks on the platform (tiles), where they're heading, and how long they stand still. */
+  private folk: { x: number; to: number; wait: number; face: number }[] = [];
+  /** What each tank's mole smells, refreshed a few times a second. */
+  private sniffs: ({ c: number; r: number; kind: string } | null)[] = [];
+  private sniffAt = 0;
+
+  /**
+   * A miner, standing with their feet at (x, feet) and `h` tall: boots, overalls over a shirt, a face (sometimes a
+   * beard) and a hard hat with a lamp. Poses: walking, standing, waving (both arms when trapped) or hanging on a cable.
+   */
+  private person(x: number, feet: number, h: number, look: number, pose: "walk" | "stand" | "wave" | "sos" | "hang", t: number, face: number) {
+    const g = this.g, L = lookOf(look), u = h;
+    g.save();
+    g.translate(x, feet);
+    g.scale(face, 1);
+    g.lineCap = "round";
+    const swing = pose === "walk" ? Math.sin(t * 9) * 0.45 : pose === "hang" ? Math.sin(t * 4) * 0.25 : 0;
+    // legs and boots
+    for (const [side, a] of [[-1, swing], [1, -swing]] as const) {
+      g.save();
+      g.translate(side * u * 0.07, -u * 0.38);
+      g.rotate(a);
+      g.fillStyle = L.overalls;
+      g.fillRect(-u * 0.055, 0, u * 0.11, u * 0.3);
+      g.fillStyle = "#2a2420";
+      g.beginPath();
+      g.roundRect(-u * 0.065, u * 0.28, u * 0.15, u * 0.09, [u * 0.02, u * 0.05, u * 0.02, u * 0.02]);
+      g.fill();
+      g.restore();
+    }
+    // the body: shirt, then the overall bib with straps and a pocket
+    g.fillStyle = L.shirt;
+    g.beginPath();
+    g.roundRect(-u * 0.15, -u * 0.72, u * 0.3, u * 0.38, u * 0.08);
+    g.fill();
+    g.fillStyle = L.overalls;
+    g.beginPath();
+    g.roundRect(-u * 0.14, -u * 0.58, u * 0.28, u * 0.24, [u * 0.03, u * 0.03, u * 0.06, u * 0.06]);
+    g.fill();
+    g.strokeStyle = L.overalls;
+    g.lineWidth = u * 0.035;
+    g.beginPath();
+    g.moveTo(-u * 0.1, -u * 0.58); g.lineTo(-u * 0.08, -u * 0.71);
+    g.moveTo(u * 0.1, -u * 0.58); g.lineTo(u * 0.08, -u * 0.71);
+    g.stroke();
+    g.fillStyle = "#ffd21f";
+    g.fillRect(-u * 0.1, -u * 0.56, u * 0.03, u * 0.03);
+    g.fillRect(u * 0.07, -u * 0.56, u * 0.03, u * 0.03);
+    // arms
+    const arm = (side: number, angle: number) => {
+      g.save();
+      g.translate(side * u * 0.14, -u * 0.68);
+      g.rotate(angle);
+      g.strokeStyle = L.shirt;
+      g.lineWidth = u * 0.075;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(0, u * 0.25);
+      g.stroke();
+      g.fillStyle = L.skin;
+      g.beginPath();
+      g.arc(0, u * 0.27, u * 0.045, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    };
+    if (pose === "sos") {
+      const w = Math.sin(t * 10) * 0.35;
+      arm(-1, Math.PI - 0.35 + w);
+      arm(1, -Math.PI + 0.35 - w);
+    } else if (pose === "wave") {
+      arm(-1, -swing * 0.6 + 0.1);
+      arm(1, -Math.PI + 0.5 + Math.sin(t * 10) * 0.4);
+    } else if (pose === "hang") {
+      arm(-1, Math.PI - 0.15);
+      arm(1, -Math.PI + 0.15);
+    } else {
+      arm(-1, -swing * 0.8 + 0.12);
+      arm(1, swing * 0.8 - 0.12);
+    }
+    // head: face, eyes, a smile (or a worried mouth when trapped), and maybe a beard
+    g.fillStyle = L.skin;
+    g.beginPath();
+    g.arc(0, -u * 0.82, u * 0.12, 0, Math.PI * 2);
+    g.fill();
+    if (L.beard) {
+      g.fillStyle = "#6b4a2e";
+      g.beginPath();
+      g.arc(0, -u * 0.8, u * 0.11, 0.15 * Math.PI, 0.85 * Math.PI);
+      g.fill();
+    }
+    g.fillStyle = "#1b1d23";
+    g.beginPath();
+    g.arc(u * 0.045, -u * 0.84, u * 0.016, 0, Math.PI * 2);
+    g.arc(-u * 0.025, -u * 0.84, u * 0.016, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = "#7a3b2a";
+    g.lineWidth = u * 0.016;
+    g.beginPath();
+    if (pose === "sos") g.arc(u * 0.01, -u * 0.74, u * 0.03, Math.PI * 1.1, Math.PI * 1.9);
+    else g.arc(u * 0.01, -u * 0.79, u * 0.035, 0.15 * Math.PI, 0.85 * Math.PI);
+    g.stroke();
+    // hard hat with a brim and a lamp
+    g.fillStyle = L.helmet;
+    g.beginPath();
+    g.arc(0, -u * 0.86, u * 0.13, Math.PI, 0);
+    g.fill();
+    g.fillRect(-u * 0.17, -u * 0.87, u * 0.34, u * 0.035);
+    g.fillStyle = "rgba(0,0,0,.2)";
+    g.fillRect(-u * 0.13, -u * 0.9, u * 0.26, u * 0.02);
+    g.fillStyle = "#fff3b0";
+    g.beginPath();
+    g.arc(u * 0.1, -u * 0.93, u * 0.035, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+
+  /** The rescued miners, strolling around the platform in town; they wave and show their name when you come close. */
+  private townsfolk(game: Game, camX: number, camY: number) {
+    const { ts } = this, folk = game.residents;
+    if (!folk.length) return;
+    const ground = SURF * ts - camY;
+    if (ground < -ts * 2 || ground > this.h + ts * 2) return;
+    while (this.folk.length < folk.length) {
+      const x = PAD0 + 1 + Math.random() * (PAD1 - PAD0 - 2);
+      this.folk.push({ x, to: x, wait: Math.random() * 3, face: 1 });
+    }
+    const dt = this.frameDt;
+    const tanks = game.players.map((_, i) => game.as(i, () => [game.cx, game.cy]));
+    folk.forEach((r, i) => {
+      const f = this.folk[i];
+      const near = tanks.some(([tx, ty]) => Math.abs(tx - f.x) < 2.2 && ty < SURF + 0.5);
+      if (!near) {
+        if (f.wait > 0) f.wait -= dt;
+        else if (Math.abs(f.to - f.x) < 0.05) { f.to = PAD0 + 1 + Math.random() * (PAD1 - PAD0 - 2); f.wait = 1 + Math.random() * 4; }
+        else { const step = Math.sign(f.to - f.x) * Math.min(Math.abs(f.to - f.x), dt * 0.9); f.x += step; f.face = Math.sign(step) || f.face; }
+      } else {
+        // turn to the tank and wave
+        const tx = tanks.find(([x2, y2]) => Math.abs(x2 - f.x) < 2.2 && y2 < SURF + 0.5)![0];
+        f.face = tx > f.x ? 1 : -1;
+      }
+      const x = f.x * ts - camX;
+      if (x < -ts || x > this.w + ts) return;
+      const walking = !near && f.wait <= 0 && Math.abs(f.to - f.x) > 0.05;
+      this.person(x, ground, ts * 0.85, r.look, near ? "wave" : walking ? "walk" : "stand", game.time + i * 1.7, f.face);
+      if (near) {
+        const g = this.g;
+        g.font = `700 ${Math.round(ts * 0.2)}px system-ui, sans-serif`;
+        g.textAlign = "center";
+        const label = r.name, w = g.measureText(label).width + ts * 0.2;
+        g.fillStyle = "rgba(15,18,32,.85)";
+        g.beginPath();
+        g.roundRect(x - w / 2, ground - ts * 1.22, w, ts * 0.3, ts * 0.08);
+        g.fill();
+        g.fillStyle = "#ffd21f";
+        g.fillText(label, x, ground - ts * 1.01);
+        g.textAlign = "left";
+      }
+    });
+  }
+
+  /** The trapped miner in their cave, waving both arms, with a flashing SOS balloon. */
+  private lostMiner(game: Game, camX: number, camY: number) {
+    const { g, ts } = this, m = game.lost!;
+    const x = (m.c + 0.5) * ts - camX, feet = (m.r + 1) * ts - camY;
+    if (x < -ts * 2 || x > this.w + ts * 2 || feet < -ts || feet > this.h + ts * 2) return;
+    this.person(x, feet, ts * 0.85, m.look, "sos", game.time, 1);
+    if (Math.floor(game.time * 2) % 2 === 0) {
+      const by = feet - ts * 1.35;
+      g.fillStyle = "#fff";
+      g.beginPath();
+      g.roundRect(x - ts * 0.38, by - ts * 0.2, ts * 0.76, ts * 0.34, ts * 0.1);
+      g.moveTo(x - ts * 0.06, by + ts * 0.14);
+      g.lineTo(x, by + ts * 0.26);
+      g.lineTo(x + ts * 0.06, by + ts * 0.14);
+      g.fill();
+      g.fillStyle = "#e0483a";
+      g.font = `900 ${Math.round(ts * 0.22)}px system-ui, sans-serif`;
+      g.textAlign = "center";
+      g.fillText("SOS", x, by + ts * 0.06);
+      g.textAlign = "left";
+    }
+  }
+
+  /**
+   * The mole, riding on the tank: soft dark fur, a long pink snout with a twitching nose, little closed eyes,
+   * whiskers and big pink digging paws on the edge. From the side on the surface, from above underground.
+   * It bounces when it smells something close. Its hat (paint shop) sits on its head.
+   */
+  private mole(game: Game, i: number, cx: number, cy: number, top: boolean) {
+    const { g, ts } = this, t = game.time, u = ts;
+    const smell = this.sniffs[i];
+    const tank = game.players[i];
+    const [tx, ty] = game.as(i, () => [game.cx, game.cy]);
+    const close = smell ? Math.hypot(smell.c + 0.5 - tx, smell.r + 0.5 - ty) < 4 : false;
+    const bounce = close ? Math.abs(Math.sin(t * 9)) * u * 0.05 : 0;
+    const twitch = Math.sin(t * 16) * u * 0.008 * (smell ? 1.6 : 0.6);
+    const fur = (x: number, y: number, rx: number, ry: number) => {
+      const gr = g.createRadialGradient(x - rx * 0.3, y - ry * 0.4, rx * 0.1, x, y, rx * 1.1);
+      gr.addColorStop(0, "#6f6472");
+      gr.addColorStop(1, "#2e2730");
+      g.fillStyle = gr;
+      g.beginPath();
+      g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+      g.fill();
+    };
+    const paw = (x: number, y: number, rot: number) => {
+      g.save();
+      g.translate(x, y);
+      g.rotate(rot);
+      g.fillStyle = "#f4a9bb";
+      g.beginPath();
+      g.ellipse(0, 0, u * 0.07, u * 0.05, 0, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = "#fff3f5";
+      g.lineWidth = Math.max(1, u * 0.012);
+      for (let k = -1.5; k <= 1.5; k++) {
+        g.beginPath();
+        g.moveTo(u * 0.05, k * u * 0.018);
+        g.lineTo(u * 0.095, k * u * 0.022);
+        g.stroke();
+      }
+      g.restore();
+    };
+    g.save();
+    if (!top) {
+      // side view, sitting on top of the tank, facing the way the tank drives
+      // turned with the tank (like the tank itself: mirrored, not upside down, when it faces left)
+      g.translate(cx, cy + u * 0.14);
+      g.rotate(tank.angle);
+      if (Math.cos(tank.angle) < -0.01) g.scale(1, -1);
+      // small, riding on the very back of the tank, so the turret and drill stay in view
+      g.translate(-u * 0.27, -u * 0.06 - bounce * 0.5); // paws on the rear deck
+      g.scale(0.5, 0.5);
+      g.fillStyle = "rgba(0,0,0,.25)";
+      g.beginPath();
+      g.ellipse(0, u * 0.03, u * 0.24, u * 0.04, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#f4a9bb";
+      g.beginPath();
+      g.ellipse(-u * 0.22, -u * 0.07, u * 0.035, u * 0.018, -0.4, 0, Math.PI * 2);
+      g.fill(); // tail
+      fur(-u * 0.03, -u * 0.12, u * 0.21, u * 0.15);
+      fur(u * 0.13, -u * 0.13, u * 0.12, u * 0.1);
+      // the snout, tapering to a pink nose
+      g.fillStyle = "#f2a0b5";
+      g.beginPath();
+      g.moveTo(u * 0.2, -u * 0.17);
+      g.quadraticCurveTo(u * 0.33, -u * 0.15 + twitch, u * 0.35, -u * 0.11 + twitch);
+      g.quadraticCurveTo(u * 0.3, -u * 0.07, u * 0.2, -u * 0.08);
+      g.closePath();
+      g.fill();
+      g.fillStyle = "#e8708f";
+      g.beginPath();
+      g.arc(u * 0.345, -u * 0.115 + twitch, u * 0.03, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#7a2a3c";
+      g.beginPath();
+      g.arc(u * 0.36, -u * 0.12 + twitch, u * 0.007, 0, Math.PI * 2);
+      g.arc(u * 0.35, -u * 0.105 + twitch, u * 0.007, 0, Math.PI * 2);
+      g.fill();
+      // whiskers
+      g.strokeStyle = "rgba(255,255,255,.7)";
+      g.lineWidth = Math.max(1, u * 0.008);
+      for (const k of [-1, 0, 1]) {
+        g.beginPath();
+        g.moveTo(u * 0.27, -u * 0.12 + twitch);
+        g.lineTo(u * 0.4, -u * 0.12 + k * u * 0.04 + twitch);
+        g.stroke();
+      }
+      // a happy closed eye
+      g.strokeStyle = "#140f16";
+      g.lineWidth = Math.max(1, u * 0.016);
+      g.beginPath();
+      g.arc(u * 0.16, -u * 0.17, u * 0.022, Math.PI * 1.1, Math.PI * 1.9);
+      g.stroke();
+      g.fillStyle = "rgba(255,140,170,.45)";
+      g.beginPath();
+      g.arc(u * 0.17, -u * 0.12, u * 0.025, 0, Math.PI * 2);
+      g.fill(); // a rosy cheek
+      paw(u * 0.12, -u * 0.02, 0.3);
+      paw(u * 0.01, u * 0.0, 0.5);
+      if (game.moleHat) this.moleHat(game.moleHat, u * 0.11, -u * 0.22, u, false);
+    } else {
+      // seen from above, on the deck, nose forward
+      g.translate(cx, cy - bounce * 0.3);
+      g.rotate(tank.angle);
+      // small, on the back deck, so the turret and drill stay in view
+      g.translate(-u * 0.3, 0);
+      g.scale(0.5, 0.5);
+      g.fillStyle = "rgba(0,0,0,.25)";
+      g.beginPath();
+      g.ellipse(u * 0.02, u * 0.03, u * 0.22, u * 0.17, 0, 0, Math.PI * 2);
+      g.fill();
+      paw(u * 0.12, -u * 0.13, -0.5);
+      paw(u * 0.12, u * 0.13, 0.5);
+      fur(-u * 0.04, 0, u * 0.19, u * 0.15);
+      fur(u * 0.12, 0, u * 0.1, u * 0.09);
+      g.fillStyle = "#f2a0b5";
+      g.beginPath();
+      g.moveTo(u * 0.18, -u * 0.05);
+      g.quadraticCurveTo(u * 0.33 + twitch, 0, u * 0.18, u * 0.05);
+      g.fill();
+      g.fillStyle = "#e8708f";
+      g.beginPath();
+      g.arc(u * 0.3 + twitch, 0, u * 0.028, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = "rgba(255,255,255,.7)";
+      g.lineWidth = Math.max(1, u * 0.008);
+      for (const s of [-1, 1]) for (const k of [0, 1]) {
+        g.beginPath();
+        g.moveTo(u * 0.24 + twitch, s * u * 0.02);
+        g.lineTo(u * 0.32 + twitch, s * (u * 0.07 + k * u * 0.03));
+        g.stroke();
+      }
+      g.strokeStyle = "#140f16";
+      g.lineWidth = Math.max(1, u * 0.014);
+      for (const s of [-1, 1]) {
+        g.beginPath();
+        g.arc(u * 0.13, s * u * 0.05, u * 0.018, -0.6, 0.6);
+        g.stroke();
+      }
+      if (game.moleHat) this.moleHat(game.moleHat, u * 0.08, 0, u, true);
+    }
+    g.restore();
+  }
+
+  /** The mole's hat, from the side or from above. */
+  private moleHat(id: string, x: number, y: number, u: number, above: boolean) {
+    const g = this.g;
+    g.save();
+    g.translate(x, y);
+    if (above) {
+      const col = id === "hardhat" ? "#ffd21f" : id === "cap" ? "#2f5f9a" : id === "tophat" ? "#1b1d23" : id === "party" ? "#ff5fa0" : "#f2c037";
+      g.fillStyle = col;
+      g.beginPath();
+      g.arc(0, 0, u * (id === "tophat" ? 0.1 : 0.085), 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = id === "tophat" ? "#c63d2f" : "rgba(255,255,255,.5)";
+      g.lineWidth = Math.max(1, u * 0.02);
+      g.beginPath();
+      g.arc(0, 0, u * 0.06, 0, Math.PI * 2);
+      g.stroke();
+      if (id === "crown") {
+        g.fillStyle = "#e0483a";
+        g.beginPath();
+        g.arc(0, 0, u * 0.025, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.restore();
+      return;
+    }
+    if (id === "hardhat" || id === "cap") {
+      g.fillStyle = id === "hardhat" ? "#ffd21f" : "#2f5f9a";
+      g.beginPath();
+      g.arc(0, 0, u * 0.085, Math.PI, 0);
+      g.fill();
+      g.fillRect(-u * 0.09, -u * 0.005, id === "cap" ? u * 0.18 : u * 0.18, u * 0.025);
+      if (id === "cap") g.fillRect(u * 0.04, -u * 0.005, u * 0.1, u * 0.02);
+      g.fillStyle = "#fff3b0";
+      g.beginPath();
+      g.arc(u * 0.06, -u * 0.045, u * 0.022, 0, Math.PI * 2);
+      g.fill();
+    } else if (id === "tophat") {
+      g.fillStyle = "#1b1d23";
+      g.fillRect(-u * 0.1, -u * 0.015, u * 0.2, u * 0.025);
+      g.fillRect(-u * 0.065, -u * 0.15, u * 0.13, u * 0.14);
+      g.fillStyle = "#c63d2f";
+      g.fillRect(-u * 0.065, -u * 0.05, u * 0.13, u * 0.03);
+    } else if (id === "party") {
+      g.save();
+      g.rotate(-0.2);
+      g.beginPath();
+      g.moveTo(-u * 0.07, 0);
+      g.lineTo(0, -u * 0.2);
+      g.lineTo(u * 0.07, 0);
+      g.closePath();
+      g.fillStyle = "#ff5fa0";
+      g.fill();
+      g.clip();
+      g.fillStyle = "#ffd21f";
+      for (let k = 0; k < 3; k++) g.fillRect(-u * 0.1, -u * (0.04 + k * 0.06), u * 0.2, u * 0.02);
+      g.restore();
+      g.fillStyle = "#7cf0ff";
+      g.beginPath();
+      g.arc(-u * 0.04, -u * 0.2, u * 0.025, 0, Math.PI * 2);
+      g.fill();
+    } else {
+      // a little gold crown with three points and a red gem
+      g.fillStyle = "#f2c037";
+      g.beginPath();
+      g.moveTo(-u * 0.08, 0);
+      g.lineTo(-u * 0.08, -u * 0.09);
+      g.lineTo(-u * 0.04, -u * 0.04);
+      g.lineTo(0, -u * 0.11);
+      g.lineTo(u * 0.04, -u * 0.04);
+      g.lineTo(u * 0.08, -u * 0.09);
+      g.lineTo(u * 0.08, 0);
+      g.closePath();
+      g.fill();
+      g.fillStyle = "#e0483a";
+      g.beginPath();
+      g.arc(0, -u * 0.03, u * 0.018, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+  }
+
+  /** An arrow just around the tank, pointing to the nearest thing the mole smells, coloured by what it is. */
+  private sniffArrow(game: Game, i: number, camX: number, camY: number) {
+    const { g, ts } = this;
+    if ((this.sniffAt -= this.frameDt / Math.max(1, game.players.length)) <= 0 || this.sniffs.length !== game.players.length) {
+      this.sniffAt = 0.25;
+      this.sniffs = game.players.map((_, k) => game.as(k, () => game.sniff(game.col, game.row)));
+    }
+    const s = this.sniffs[i];
+    if (!s) return;
+    const [tx, ty] = game.as(i, () => [game.cx, game.cy]);
+    const ang = Math.atan2(s.r + 0.5 - ty, s.c + 0.5 - tx), dist = Math.hypot(s.r + 0.5 - ty, s.c + 0.5 - tx);
+    if (dist < 0.8) return;
+    const col = { fossil: "#efe0b8", crate: "#ffcf3a", gem: "#7cf0ff", ore: "#ff9a2a", miner: "#ff5a5a" }[s.kind] ?? "#fff";
+    const x = tx * ts - camX + Math.cos(ang) * ts * 0.95, y = ty * ts - camY + Math.sin(ang) * ts * 0.95;
+    const pulse = 0.65 + Math.sin(game.time * 6) * 0.25;
+    g.save();
+    g.translate(x, y);
+    g.rotate(ang);
+    g.globalAlpha = pulse;
+    g.shadowColor = col;
+    g.shadowBlur = ts * 0.3;
+    g.fillStyle = col;
+    g.beginPath();
+    g.moveTo(ts * 0.18, 0);
+    g.lineTo(-ts * 0.08, -ts * 0.12);
+    g.lineTo(-ts * 0.02, 0);
+    g.lineTo(-ts * 0.08, ts * 0.12);
+    g.closePath();
+    g.fill();
+    g.restore();
   }
 
   /** Where each part of the worm is drawn (in tiles): it glides towards its real tile, so it slithers instead of jumping. */
@@ -1061,6 +1518,7 @@ export class Renderer {
     // lava glows, and so do the lift beacons
     for (const [lx, ly] of this.lava) light(lx, ly, ts * 1.8, 0.8);
     for (const k of game.crates) light(k.c * ts - camX + ts / 2, k.r * ts - camY + ts / 2, ts * 1.4, k.money ? 0.8 : 0.5);
+    if (game.lost && game.lost.carriedBy === null) light(game.lost.c * ts - camX + ts / 2, game.lost.r * ts - camY + ts / 2, ts * 2.2, 0.9);
     for (const [bc, br] of game.beacons) light(bc * ts - camX + ts / 2, br * ts - camY + ts * 0.3, ts * 1.6, 0.7);
     if (game.nightness > 0) {
       // the shops light up the platform at night

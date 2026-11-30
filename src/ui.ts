@@ -1,8 +1,8 @@
 // HUD and every screen: title, new game, pause menu, achievements, options, the four shops,
 // the inventory and the rescue screen. Plain DOM, re-rendered when something changes.
 import {
-  BOOST, FUEL, HULL, OVERDRIVE, SCANNER, SKILL_INFO, TOW_CABLE, type SkillId, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, prismarineParts, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
-  BEACON_REMOVE, MAX_LED, MAX_SKILL_LEVEL, SKILL_UPGRADE, WATER, levelName, tierOf, upgradePrice, type UpgradeKey,
+  BOOST, HULL, OVERDRIVE, SCANNER, SKILL_INFO, TOW_CABLE, type SkillId, MAX_LEVEL, METERS_PER_TILE, PRISMARINE, PRISMARINE_SPEED, prismarineParts, TIER_UI_COLORS as TIER_COLORS, TIER_NAMES, TIER_STEPS, TOOL_PRICE, UPGRADES,
+  BEACON_REMOVE, MAX_LED, MOLE, MAX_SKILL_LEVEL, SKILL_UPGRADE, WATER, levelName, tierOf, upgradePrice, type UpgradeKey,
 } from "./config";
 import { ACHIEVEMENTS, rewardOf, type AchievementDef } from "./achievements";
 import { drawBanner } from "./banner";
@@ -11,7 +11,8 @@ import type { Game, Mode, SaveData, Tone, ToolId } from "./game";
 import { loadHighscores } from "./highscores";
 import { BARS, ITEMS, SMELT, type ItemId } from "./items";
 import { ACTIONS, actionFor, bind, keyLabel, keys, resetKeys, type Action } from "./keys";
-import { HORNS, PAINTS, PAINT_PARTS, STICKERS, type PaintPart } from "./paint";
+import { HORNS, MOLE_HATS, PAINTS, PAINT_PARTS, STICKERS, type PaintPart } from "./paint";
+import { SHOP_NAMES } from "./residents";
 import { UI_SCALE, ZOOM, setLowGraphics, setUiScale, setVolume, setZoom, settings } from "./settings";
 import { drawTank } from "./tank";
 import { itemIcon } from "./textures";
@@ -377,7 +378,7 @@ export class UI {
       return `<div class="dm-mark${known ? " known" : ""}" style="top:${(l.from / DEPTH) * 100}%">
         <span>${l.from * METERS_PER_TILE} m</span></div>`;
     }).join("")}<div class="dm-mark end${g.stats.deepest >= DEPTH - 1 ? " known" : ""}" style="top:100%">
-        <span>${DEPTH * METERS_PER_TILE} m</span></div><div class="dm-you" data-dm-you><i></i><em></em></div></div>`;
+        <span>${DEPTH * METERS_PER_TILE} m</span></div>${g.lost ? `<div class="dm-pin sos" style="top:${((g.lost.r - SURF) / DEPTH) * 100}%" title="SOS"><b>SOS</b></div>` : ""}${g.offer?.kind === "tip" && g.crates.some((k) => k.c === g.offer!.c && k.r === g.offer!.r) ? `<div class="dm-pin tip" style="top:${((g.offer.r - SURF) / DEPTH) * 100}%" title="Tip"><b>📦</b></div>` : ""}<div class="dm-you" data-dm-you><i></i><em></em></div></div>`;
     this.last.delete("dm");
   }
 
@@ -496,6 +497,11 @@ export class UI {
       this.refreshHint();
     }
 
+    const pins = `${g.lost?.r ?? ""}|${g.offer?.kind === "tip" ? g.crates.length + ":" + g.offer.r : ""}`;
+    if (this.last.get("pins") !== pins) {
+      this.last.set("pins", pins);
+      this.renderMeter();
+    }
     const dm = `${g.depth}`;
     if (this.last.get("dm") !== dm) {
       this.last.set("dm", dm);
@@ -657,7 +663,7 @@ export class UI {
     const cost = g.repairCost();
     const repair = `<div class="card repair">
         <div class="card-top"><h3>Repair</h3><span class="tier" style="--c:${g.hull < 30 ? "#ff4d4d" : "#4caf50"}">Hull ${Math.ceil(g.hull)}%</span></div>
-        <p>Underground your tank slowly wears down, faster the deeper you go. At 0% it is destroyed.</p>
+        <p>Underground your tank slowly wears down, faster the deeper you go. At 0% it is destroyed.</p>${this.offerNote("garage")}
         <button class="primary" data-act="repair" ${cost === 0 || g.money <= 0 ? "disabled" : ""}>
           ${cost === 0 ? "Fully repaired" : g.money >= cost ? `Repair · ${money(cost)}` : `Repair what you can afford · ${money(g.money)}`}</button>
       </div>`;
@@ -770,7 +776,12 @@ export class UI {
           : `<button data-act="led" ${g.money < ledPrice ? "disabled" : ""}>${g.led ? `Level ${g.led + 1} · ` : ""}${money(ledPrice)}</button>`)
         + row(`<i class="icon towi">⛓</i>`, "Tow Cable", "Co-op: stand next to a teammate who ran out of fuel and press Use to pull them up to the surface. Towing burns more fuel.",
           g.towCable ? `<button disabled>Owned</button>` : `<button data-act="towcable" ${g.money < TOW_CABLE.price ? "disabled" : ""}>${money(TOW_CABLE.price)}</button>`);
-      body = `<h3 class="sub">Items</h3>${full ? `<p class="hint">Your cargo hold is full: sell something first.</p>` : ""}${tools}<h3 class="sub">Equipment</h3>${gear}`;
+      const molePrice = g.molePrice();
+      const mole = row(`<i class="icon molei">🐾</i>`, `Mole${g.mole ? ` · level ${g.mole}/${MOLE.prices.length}` : ""}`,
+        g.mole ? `Rides on your tank and points at what it smells within ${MOLE.range[g.mole - 1]} blocks: ${["fossil stones and crates", "also gems", "also rich ore"].slice(0, g.mole).join(", ")}.${molePrice !== null ? ` Next level: ${MOLE.range[g.mole]} blocks, ${["", "also gems", "also rich ore"][g.mole]}.` : ""}`
+          : `A little friend on your tank: it smells fossil stones and crates within ${MOLE.range[0]} blocks and points the way. Train it to smell gems and rich ore.`,
+        molePrice === null ? `<button disabled>Fully trained</button>` : `<button data-act="mole" ${g.money < molePrice ? "disabled" : ""}>${g.mole ? `Level ${g.mole + 1} · ` : ""}${money(molePrice)}</button>`);
+      body = `${this.offerNote("market")}<h3 class="sub">Items</h3>${full ? `<p class="hint">Your cargo hold is full: sell something first.</p>` : ""}${tools}<h3 class="sub">Equipment</h3>${gear}${mole}`;
     } else {
       const known = LAYERS.map((l, i) => ({ l, i })).filter(({ i }) => i > 0 && g.checkpoints[i]);
       const left = LAYERS.length - 1 - known.length;
@@ -805,10 +816,16 @@ export class UI {
     const g = this.game;
     const cost = g.refuelCost();
     return `<div class="gauge"><div class="track big"><i style="width:${(g.fuel / g.tank) * 100}%"></i></div>
-        <p>${g.fuel.toFixed(1)} / ${g.tank} L · ${money(FUEL.price)} per litre</p></div>
+        <p>${g.fuel.toFixed(1)} / ${g.tank} L · ${money(g.fuelPrice)} per litre</p></div>${this.offerNote("fuel")}
       <p class="lead">You only burn fuel underground: driving, going up and drilling.</p>
       <div class="foot"><button class="primary" data-act="refuel" ${cost === 0 || g.money <= 0 ? "disabled" : ""}>
         ${cost === 0 ? "Tank is full" : g.money >= cost ? `Fill up · ${money(cost)}` : `Buy what you can afford · ${money(g.money)}`}</button></div>`;
+  }
+
+  /** A line about today's discount from a resident, at the shop it's for. */
+  private offerNote(shop: "fuel" | "garage" | "market"): string {
+    const o = this.game.offer;
+    return o && o.kind === shop && o.day === this.game.day ? `<p class="offer">☀ ${esc(o.by)}: ${Math.round(o.pct * 100)}% off ${SHOP_NAMES[shop]} today!</p>` : "";
   }
 
   /** The contract office: orders to deliver before they run out, for more than the market pays. */
@@ -822,7 +839,16 @@ export class UI {
         <button class="${have >= c.n ? "primary" : ""}" data-act="deliver" data-i="${i}" ${have >= c.n ? "" : "disabled"}>${money(Math.round(c.reward * g.moneyMult))}</button></div>`;
     }).join("");
     return `<div class="market"><p class="lead">Deliver what they ask before the time runs out: they pay more than the market. New contracts are pinned up every morning.</p>
-      ${rows || `<p class="empty">No contracts right now. Come back tomorrow morning.</p>`}</div>`;
+      ${rows || `<p class="empty">No contracts right now. Come back tomorrow morning.</p>`}${this.townList()}</div>`;
+  }
+
+  /** The miners you rescued, and who's trapped right now. */
+  private townList(): string {
+    const g = this.game;
+    const lost = g.lost ? `<p class="sos">📡 SOS: ${esc(g.lost.name)} is trapped at ${(g.lost.r - SURF) * METERS_PER_TILE} m${g.lost.carriedBy !== null ? " (on your tow cable!)" : ". Dig there and pull them up with a Tow Cable."}</p>` : "";
+    const folk = g.residents.map((r) => `<li><b>${esc(r.name)}</b><small>rescued at ${r.from * METERS_PER_TILE} m</small></li>`).join("");
+    return `<h3 class="sub">Town</h3>${lost}${folk ? `<ul class="folk">${folk}</ul><p class="hint">Now and then a resident gives you a discount or a tip in the morning.</p>`
+      : `<p class="hint">Rescue trapped miners (an SOS shows on your depth meter) and they come to live in town.</p>`}`;
   }
 
   /** The smelter: five ores and a coal make a bar that's worth more than the ore. */
@@ -872,7 +898,11 @@ export class UI {
       ? `<button class="look${g.horn === h.id ? " on" : ""}" data-act="horn" data-id="${h.id}">${h.name}</button>`
       : `<button class="look locked" data-act="buyhorn" data-id="${h.id}" ${g.money < h.price ? "disabled" : ""}>${h.name}<span>${money(h.price)}</span></button>`).join("");
     return `<h3 class="sub">Sticker</h3><div class="looks">${stickers}</div>
-      <h3 class="sub">Horn <small>(${esc(keyLabel(keys.horn))} or Y)</small></h3><div class="looks">${horns}</div>`;
+      <h3 class="sub">Horn <small>(${esc(keyLabel(keys.horn))} or Y)</small></h3><div class="looks">${horns}</div>${g.mole ? `
+      <h3 class="sub">Mole hat</h3><div class="looks">${[`<button class="look${g.moleHat ? "" : " on"}" data-act="molehat" data-id="">None</button>`]
+        .concat(MOLE_HATS.map((h) => g.moleHats.includes(h.id)
+          ? `<button class="look${g.moleHat === h.id ? " on" : ""}" data-act="molehat" data-id="${h.id}">${h.name}</button>`
+          : `<button class="look locked" data-act="buymolehat" data-id="${h.id}" ${g.money < h.price ? "disabled" : ""}>${h.name}<span>${money(h.price)}</span></button>`)).join("")}</div>` : ""}`;
   }
 
   private inventory(): string {
@@ -1343,6 +1373,9 @@ export class UI {
         this.save("local");
         break;
       }
+      case "mole": if (g.buyMole()) { this.toast(g.mole === 1 ? "A mole hops onto your tank! It points at what it smells." : `Your mole is now level ${g.mole}: it smells further.`, "good"); this.save("shop"); } break;
+      case "molehat": g.setMoleHat(btn.dataset.id || null); this.save("shop"); break;
+      case "buymolehat": if (g.buyMoleHat(btn.dataset.id!)) { this.toast("Your mole loves its new hat!", "good"); this.save("shop"); } break;
       case "smelt": {
         const made = g.smelt(btn.dataset.bar as ItemId, Number(btn.dataset.n) || 1);
         if (made) { this.toast(`Smelted ${made} ${ITEMS[btn.dataset.bar as ItemId].name}${made > 1 ? "s" : ""}`, "good"); this.save("shop"); }
