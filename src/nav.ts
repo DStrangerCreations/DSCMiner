@@ -56,6 +56,8 @@ export function focusKey(el: Element | null): string | null {
   const parts = ["act", "tact", "key", "id", "i", "part", "paint", "layer", "mode", "a", "low"].filter((k) => d[k] !== undefined).map((k) => `${k}=${d[k]}`);
   if (el.matches("[data-zoom]")) parts.push("zoom");
   if (el.matches("[data-ui]")) parts.push("ui");
+  if (el.matches("[data-music]")) parts.push("music");
+  if (el.matches("[data-engine]")) parts.push("engine");
   return parts.length ? parts.join("&") : null;
 }
 

@@ -12,7 +12,7 @@ import { loadHighscores } from "./highscores";
 import { ITEMS, type ItemId } from "./items";
 import { ACTIONS, actionFor, bind, keyLabel, keys, resetKeys, type Action } from "./keys";
 import { PAINTS, PAINT_PARTS, type PaintPart } from "./paint";
-import { UI_SCALE, ZOOM, setLowGraphics, setUiScale, setZoom, settings } from "./settings";
+import { UI_SCALE, ZOOM, setLowGraphics, setUiScale, setVolume, setZoom, settings } from "./settings";
 import { drawTank } from "./tank";
 import { itemIcon } from "./textures";
 import { DEPTH, LAYERS, SURF } from "./world";
@@ -810,6 +810,13 @@ export class UI {
       <label class="slider"><span>UI scale</span>
         <input type="range" min="${UI_SCALE.min * 100}" max="${UI_SCALE.max * 100}" step="${UI_SCALE.step * 100}" value="${ui}" data-ui>
         <b data-ui-label>${ui}%</b></label>
+      <h3 class="sub">Sound</h3>
+      <label class="slider"><span>Music</span>
+        <input type="range" min="0" max="100" step="5" value="${Math.round(settings.music * 100)}" data-music>
+        <b data-music-label>${Math.round(settings.music * 100)}%</b></label>
+      <label class="slider"><span>Engine</span>
+        <input type="range" min="0" max="100" step="5" value="${Math.round(settings.engine * 100)}" data-engine>
+        <b data-engine-label>${Math.round(settings.engine * 100)}%</b></label>
       <h3 class="sub">Controls</h3>
       <table class="binds"><tbody>${rows}
         <tr><td>Menu</td><td><button class="bind" disabled>Esc</button></td></tr>
@@ -1021,6 +1028,10 @@ export class UI {
     } else if (t.matches("[data-ui]")) {
       setUiScale(Number(t.value) / 100);
       $(this.panel, "[data-ui-label]").textContent = `${Math.round(settings.ui * 100)}%`;
+    } else if (t.matches("[data-music]") || t.matches("[data-engine]")) {
+      const which = t.matches("[data-music]") ? "music" : "engine";
+      setVolume(which, Number(t.value) / 100);
+      $(this.panel, `[data-${which}-label]`).textContent = `${Math.round(settings[which] * 100)}%`;
     } else if (t.matches("[data-amount]")) $(this.panel, "[data-amount-label]").textContent = t.value;
     else if (t.matches("[data-code]")) {
       // room codes: 6 letters and digits, without look-alikes such as 0/O and 1/I

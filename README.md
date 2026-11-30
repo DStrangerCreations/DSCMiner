@@ -22,6 +22,8 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - `I`: inventory · `E`: use a shop on the surface · `Esc`: menu (Resume, Save game, Options)
 - Every key can be rebound in Esc → Options, and the zoom level can be changed there too.
   Both are remembered in the browser.
+- **Sound:** a diesel engine that revs with your tank (and a grinding drill) plus a calm background tune, both
+  made in the browser (Web Audio, no sound files). Esc → Options has a volume slider for the music and the engine.
 - **Controller:** left stick or d-pad drives, `A` uses a shop, `X` opens the inventory, `LB` / `RB` use skill slot 1 / 2,
   `Start` opens the menu. In menus the d-pad moves, `A` selects and `B` goes back.
 

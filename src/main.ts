@@ -11,6 +11,7 @@ import { Net } from "./net";
 import { Renderer } from "./render";
 import { loadSave, writeSave } from "./save";
 import { applyUiScale } from "./settings";
+import { sound } from "./audio";
 import { setupTouch } from "./touch";
 import { UI, type SaveReason } from "./ui";
 
@@ -235,6 +236,7 @@ const touch = setupTouch(root, {
 
 const padHandlers = {
   button: (pad: number, b: number) => {
+    sound.start(); // a controller press also unlocks sound
     if (joinWait && b === PAD.A) {
       joinLocal(pad);
       return;
@@ -273,6 +275,7 @@ let sinceCloud = 0;
 
 function frame(now: number) {
   controls.poll(now, padHandlers);
+  sound.tick();
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const menu = ui.isOpen();
@@ -306,6 +309,15 @@ function frame(now: number) {
   // two players on this computer share the screen (split when apart); online each sees their own tank
   const follow = game.players.length > 1 && !game.players.some((p) => p.remote) && game.me === 0 ? [0, 1] : [game.me];
   if (!ui.coveredByTitle) renderer.draw(game, dt, follow);
+  // the engines of the tanks on this computer: heard while you play, quiet in menus and on the title
+  const mine = game.players.filter((t, i) => i === game.me || !t.remote);
+  sound.engine({
+    on: !ui.coveredByTitle && (!menu || net.active) && mine.some((t) => !t.stranded),
+    moving: mine.some((t) => !!t.move && !t.stranded),
+    digging: mine.some((t) => !!t.dig),
+    boost: mine.some((t) => t.boostTime > 0),
+    overdrive: mine.some((t) => t.overTime > 0 && !!t.dig),
+  });
   // the touch buttons show the names of the skills in the slots
   touch?.label(game.players[game.me].skills.map((id) => (id ? SKILL_INFO[id].short : "—")));
   ui.update();
@@ -329,4 +341,4 @@ ui.showTitle(saved !== null);
 
 // installable app: cache the game for offline play (production builds only)
 if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js");
-if (import.meta.env.DEV) Object.assign(window as object, { miner: game, minerNet: net, minerControls: controls });
+if (import.meta.env.DEV) Object.assign(window as object, { miner: game, minerNet: net, minerControls: controls, minerSound: sound });
