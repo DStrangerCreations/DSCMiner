@@ -14,7 +14,8 @@ import { ACTIONS, actionFor, bind, keyLabel, keys, resetKeys, type Action } from
 import { HORNS, MOLE_HATS, PAINTS, PAINT_PARTS, STICKERS, type PaintPart } from "./paint";
 import { SHOP_NAMES } from "./residents";
 import { SHADOW_PAINT } from "./render";
-import { UI_SCALE, ZOOM, setLowGraphics, setUiScale, setVolume, setZoom, settings } from "./settings";
+import { UI_SCALE, ZOOM, setLowGraphics, setMinimap, setUiScale, setVolume, setZoom, settings } from "./settings";
+import { MineMap } from "./minimap";
 import { drawTank } from "./tank";
 import { itemIcon } from "./textures";
 import { DEPTH, LAYERS, METEORITE_DRILL, SURF, drillReach } from "./world";
@@ -23,7 +24,7 @@ import { byFocusKey, ensureFocus, focusKey, navigate } from "./nav";
 import type { Dir } from "./game";
 
 export type PanelKind =
-  | "garage" | "market" | "fuel" | "paint" | "smelter" | "contracts" | "highscores" | "inventory" | "rescue" | "menu" | "options" | "achievements" | "newgame" | "cloud" | "coop";
+  | "garage" | "market" | "fuel" | "paint" | "smelter" | "contracts" | "highscores" | "map" | "inventory" | "rescue" | "menu" | "options" | "achievements" | "newgame" | "cloud" | "coop";
 /** Why the game is saved: "manual" (Save game) and "cloud" (the 15-minute autosave) also upload; the rest stays on this device. */
 export type SaveReason = "manual" | "cloud" | "shop" | "local";
 
@@ -86,6 +87,8 @@ export class UI {
   private skillbar: HTMLElement;
   private meter: HTMLElement;
   private announcer: HTMLElement;
+  /** The minimap (top right) and the big map. */
+  private map: MineMap;
   private overlay: HTMLElement;
   private panel: HTMLElement;
   private title: HTMLElement;
@@ -143,6 +146,7 @@ export class UI {
         <div class="line"><span class="lbl">Cargo</span><b data-h="p2cargo"></b></div>
       </div>
       <div class="depthmeter" aria-hidden="true"></div>
+      <canvas class="minimap" hidden aria-label="Minimap: click for the big map"></canvas>
       <div class="announce" aria-live="polite"></div>
       <div class="skillbar" hidden>
         <div class="sb" data-sb="0"><kbd class="sb-key"></kbd><span class="sb-name"></span><span class="sb-state"></span><div class="sb-track"><i></i></div></div>
@@ -164,6 +168,7 @@ export class UI {
     this.overlay = $(root, ".overlay");
     this.panel = $(root, ".panel");
     this.title = $(root, ".title");
+    this.map = new MineMap(game, $(root, ".minimap"), () => { if (!this.kind && !this.titleOpen) this.open("map"); });
     this.panel.addEventListener("click", (e) => this.onClick(e));
     this.panel.addEventListener("pointerdown", (e) => this.startDrag(e));
     this.panel.addEventListener("contextmenu", (e) => this.openCtx(e));
@@ -276,8 +281,20 @@ export class UI {
       return true;
     }
     if (this.titleOpen && !this.kind) return true;
-    if (repeat) return this.kind !== null;
     const a = actionFor(k);
+    if (this.kind === "map") {
+      if (a === "map" && !repeat) this.close();
+      else if (a === "up" || a === "down" || a === "left" || a === "right") this.mapPan(a);
+      else if (k === "+" || k === "=") this.map.zoomAt(1.25);
+      else if (k === "-" || k === "_") this.map.zoomAt(0.8);
+      else if (k === " " || k === "c") this.map.centre();
+      return true;
+    }
+    if (repeat) return this.kind !== null;
+    if (a === "map") {
+      if (!this.kind) this.open("map", undefined, player);
+      return true;
+    }
     if (a === "inventory") {
       if (this.kind === "inventory") this.close();
       else if (!this.kind) this.open("inventory", undefined, player);
@@ -314,6 +331,7 @@ export class UI {
   }
 
   close() {
+    this.map.detach();
     this.kind = null;
     this.capture = null;
     this.ctx = null;
@@ -369,14 +387,14 @@ export class UI {
     if (this.padMode) {
       const sk = this.game.players[this.game.me].skills;
       const boost = sk.map((id, i) => (id ? ` · <kbd class="pb">${i ? "RB" : "LB"}</kbd> ${SKILL_INFO[id].short.toLowerCase()}` : "")).join("");
-      this.hint.innerHTML = `Stick drive &amp; drill · ${PAD_KEY.a} use · ${PAD_KEY.x} inventory${boost} · ${PAD_KEY.start} menu`;
+      this.hint.innerHTML = `Stick drive &amp; drill · ${PAD_KEY.a} use · ${PAD_KEY.x} inventory${boost} · <kbd class="pb">⧉</kbd> map · ${PAD_KEY.start} menu`;
       this.last.delete("prompt");
       return;
     }
     const k = (a: Action) => `<kbd>${esc(keyLabel(keys[a]))}</kbd>`;
     const sk = this.game.players[this.game.me].skills;
     const boost = sk.map((id, i) => (id ? ` · ${k(i ? "skill2" : "skill1")} ${SKILL_INFO[id].short.toLowerCase()}` : "")).join("");
-    this.hint.innerHTML = `${k("up")}${k("left")}${k("down")}${k("right")} drive &amp; drill · ${k("inventory")} inventory · ${k("interact")} use${boost} · <kbd>Esc</kbd> menu`;
+    this.hint.innerHTML = `${k("up")}${k("left")}${k("down")}${k("right")} drive &amp; drill · ${k("inventory")} inventory · ${k("interact")} use${boost} · ${k("map")} map · <kbd>Esc</kbd> menu`;
     this.last.delete("prompt");
   }
 
@@ -393,8 +411,9 @@ export class UI {
   }
 
   /** Called every frame: only touches the DOM when a value changed. */
-  update() {
+  update(dt = 0) {
     const g = this.game;
+    this.map.tick(dt, !this.titleOpen);
     g.as(g.me, () => this.updateHud());
     const other = g.players.length > 1 ? (g.me === 0 ? 1 : 0) : -1;
     this.hud2.hidden = other < 0;
@@ -569,9 +588,13 @@ export class UI {
       case "newgame": html = head("New game", false) + this.newGame(); break;
       case "cloud": html = `<header><h2>Cloud save found</h2></header>` + this.cloudChoice(); break;
       case "coop": html = head("Co-op", false) + this.coop(); break;
+      case "map": html = head("Map", false) + this.bigMap(); break;
     }
+    if (this.kind !== "map") this.map.detach();
     this.panel.className = `panel is-${this.kind}`;
     this.panel.innerHTML = html;
+    const big = this.panel.querySelector<HTMLCanvasElement>("canvas.bigmap");
+    if (big) this.map.attach(big);
     const preview = this.panel.querySelector<HTMLCanvasElement>("canvas.preview");
     if (preview) this.drawPreview(preview);
     if (this.capture) return;
@@ -603,6 +626,10 @@ export class UI {
 
   /** D-pad or stick in a menu: move the focus, or change a slider. Returns false when no menu is open. */
   padNav(dir: Dir): boolean {
+    if (this.kind === "map" && !this.ctx) {
+      this.mapPan(dir);
+      return true;
+    }
     const root = this.navRoot();
     if (!root) return false;
     const a = document.activeElement;
@@ -618,6 +645,10 @@ export class UI {
 
   /** A in a menu: press the focused button, or open the menu of the focused inventory stack. */
   padAccept() {
+    if (this.kind === "map") {
+      this.map.centre();
+      return;
+    }
     const root = this.navRoot();
     if (!root) return;
     const a = document.activeElement as HTMLElement | null;
@@ -813,12 +844,34 @@ export class UI {
     return `<nav class="tabs" role="tablist">${tabs}</nav><div class="market">${body}</div>`;
   }
 
+  /** The big map: the mine as far as you've seen it, with buttons to zoom and to find your tank again. */
+  private bigMap(): string {
+    const pad = this.padMode;
+    const help = pad
+      ? `Stick moves · <kbd class="pb">LB</kbd> <kbd class="pb">RB</kbd> zoom · ${PAD_KEY.a} your tank · ${PAD_KEY.b} close`
+      : matchMedia("(pointer: coarse)").matches ? "Pinch to zoom · drag to move"
+      : `Scroll or pinch to zoom · drag or ${esc(keyLabel(keys.up))}${esc(keyLabel(keys.left))}${esc(keyLabel(keys.down))}${esc(keyLabel(keys.right))} to move · ${esc(keyLabel(keys.map))} to close`;
+    return `<div class="mapwrap"><canvas class="bigmap" aria-label="Map of the mine"></canvas>
+        <div class="mapzoom"><button data-act="map-in" aria-label="Zoom in">+</button><button data-act="map-out" aria-label="Zoom out">−</button></div></div>
+      <div class="mapfoot">
+        <div class="legend"><span><i style="background:#ffd21f"></i>You</span><span><i class="dia"></i>Lift beacon</span><span><i style="background:#b48cff"></i>Teleport</span><span><i class="sq"></i>Crate</span><span><i style="background:#ff6a1a"></i>Lava</span></div>
+        <div class="mapbtns"><button data-act="map-all">Whole mine</button><button class="primary" data-act="map-me">My tank</button></div>
+      </div>
+      <p class="hint">${help}. You see what you've been near; the rest of the mine stays dark.</p>`;
+  }
+
+  /** Moves the big map one step in a direction. */
+  private mapPan(d: Dir) {
+    this.map.pan(d === "left" ? -1 : d === "right" ? 1 : 0, d === "up" ? -1 : d === "down" ? 1 : 0);
+  }
+
   /** LB / RB on a controller: the previous or next tab of the market or the garage. */
   padShoulder(step: number) {
     const next = <T,>(order: readonly T[], cur: T) => order[(order.indexOf(cur) + step + order.length) % order.length];
     if (this.kind === "market") this.marketTab = next(["buy", "sell", "teleports"] as const, this.marketTab);
     else if (this.kind === "garage") this.garageTab = next(["upgrades", "skills"] as const, this.garageTab);
     else if (this.kind === "options" && !this.capture) this.optionsTab = next(OPTION_TABS, this.optionsTab);
+    else if (this.kind === "map") return this.map.zoomAt(step > 0 ? 1.25 : 0.8);
     else return;
     this.render();
   }
@@ -974,7 +1027,10 @@ export class UI {
     if (tab === "display") {
       body = slider("Zoom", "zoom", ZOOM.min * 100, ZOOM.max * 100, ZOOM.step * 100, Math.round(settings.zoom * 100))
         + slider("UI scale", "ui", UI_SCALE.min * 100, UI_SCALE.max * 100, UI_SCALE.step * 100, Math.round(settings.ui * 100))
-        + `<div class="slider"><span>Graphics</span>
+        + `<div class="slider"><span>Minimap</span>
+          <div class="seg"><button class="${settings.minimap ? "on" : ""}" data-act="minimap" data-on="1">On</button><button class="${settings.minimap ? "" : "on"}" data-act="minimap" data-on="0">Off</button></div>
+          <b></b></div>
+        <div class="slider"><span>Graphics</span>
           <div class="seg"><button class="${settings.low ? "" : "on"}" data-act="gfx" data-low="0">High</button><button class="${settings.low ? "on" : ""}" data-act="gfx" data-low="1">Low</button></div>
           <b></b></div>
         <p class="hint">Low is for slower PCs and phones: fewer pixels and a simpler sky.</p>`;
@@ -1308,6 +1364,11 @@ export class UI {
       case "bind": this.capture = btn.dataset.a as Action; this.render(); return;
       case "resetkeys": resetKeys(); this.refreshHint(); this.render(); return;
       case "gfx": setLowGraphics(btn.dataset.low === "1"); this.render(); return;
+      case "minimap": setMinimap(btn.dataset.on === "1"); this.render(); return;
+      case "map-in": this.map.zoomAt(1.4); return;
+      case "map-out": this.map.zoomAt(1 / 1.4); return;
+      case "map-me": this.map.centre(); return;
+      case "map-all": this.map.whole(); return;
       case "ctx-ask": if (this.ctx) { this.ctx.ask = true; this.render(); this.panel.querySelector<HTMLInputElement>("[data-amount]")?.focus(); } return;
       case "ctx-close": this.closeCtx(); return;
       case "ctx-use": {

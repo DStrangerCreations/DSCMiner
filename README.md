@@ -19,13 +19,18 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 
 - `WASD`: drive and drill in four directions (drive into rock to drill through it)
 - `W`: drive (or drill) up underground; on the surface you can only go left, right and down
-- `I`: inventory · `E`: use a shop on the surface · `Esc`: menu (Resume, Save game, Options)
+- `I`: inventory · `E`: use a shop on the surface · `M`: map · `Esc`: menu (Resume, Save game, Options)
+- **Map:** a minimap in the top-right corner (scroll on it to zoom; Esc → Options → Display turns it off) and a big map
+  with `M` (or a click / tap on the minimap). On the big map you scroll or pinch to zoom, drag or use the driving keys
+  to move, and the buttons jump back to your tank or show the whole mine. It shows the buildings, your teleports,
+  crates, a trapped miner and the tanks, but only the part of the mine you've been near (two blocks around anything
+  you dug out): the rest stays dark, so it never gives away ores or caves you haven't found.
 - Every key can be rebound in Esc → Options, and the zoom level can be changed there too.
   Both are remembered in the browser.
 - **Sound:** a diesel engine that revs with your tank (and a grinding drill) plus music (a march on the title screen, a calm tune while you play), all
   made in the browser (Web Audio, no sound files). Esc → Options has volume sliders for the music, the engine and the horn.
 - **Controller:** left stick or d-pad drives, `A` uses a shop, `X` opens the inventory, `LB` / `RB` use skill slot 1 / 2, `Y` honks,
-  `Start` opens the menu. In menus the d-pad moves, `A` selects and `B` goes back.
+  `View` opens the map (stick moves it, `LB` / `RB` zoom, `A` back to your tank), `Start` opens the menu. In menus the d-pad moves, `A` selects and `B` goes back.
 
 ## Co-op
 
@@ -140,6 +145,7 @@ direction pad and buttons appear.
 | `src/tank.ts` | The drill tank (side and top view), changing per upgrade tier |
 | `src/textures.ts` | Pixel-art textures for rock, ore and cut gems, and the item icons |
 | `src/ui.ts` | HUD and panels: title, pause menu, options, garage, market, fuel station, inventory |
+| `src/minimap.ts` | The minimap and the big map: one pixel per tile, rebuilt only when the mine changed |
 | `src/keys.ts`, `src/settings.ts` | Key bindings and display settings, saved in the browser |
 | `src/cloud.ts` | Google sign-in and cloud saves (Firebase) |
 | `src/touch.ts` | On-screen controls for touch screens |

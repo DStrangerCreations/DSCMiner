@@ -263,12 +263,13 @@ const padHandlers = {
     if (ui.isOpen()) {
       if (b === PAD.A) ui.padAccept();
       else if (b === PAD.B || b === PAD.START) ui.padBack(tank);
-      else if ((b === PAD.X || b === PAD.BACK) && ui.openKind === "inventory") ui.close();
+      else if ((b === PAD.X && ui.openKind === "inventory") || (b === PAD.BACK && ui.openKind === "map")) ui.close();
       else if (b === PAD.LB || b === PAD.RB) ui.padShoulder(b === PAD.LB ? -1 : 1);
       return;
     }
     if (b === PAD.A) ui.handleKey(keys.interact, false, tank);
-    else if (b === PAD.X || b === PAD.BACK) ui.handleKey(keys.inventory, false, tank);
+    else if (b === PAD.X) ui.handleKey(keys.inventory, false, tank);
+    else if (b === PAD.BACK) ui.handleKey(keys.map, false, tank);
     else if (b === PAD.START) ui.handleKey("escape", false, tank);
     else if (b === PAD.LB) skill(player, 0);
     else if (b === PAD.Y) { const t = tankOf(player); game.as(t, () => game.honk()); }
@@ -341,7 +342,7 @@ function frame(now: number) {
   });
   // the touch buttons show the names of the skills in the slots
   touch?.label(game.players[game.me].skills.map((id) => (id ? SKILL_INFO[id].short : "—")));
-  ui.update();
+  ui.update(dt);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

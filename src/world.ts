@@ -289,7 +289,7 @@ function core(t: Uint8Array, seed: number) {
 
 /** The freshly generated mine for a seed; kept for the last seed, so saving doesn't regenerate it every time. */
 let fresh: { seed: number; tiles: Uint8Array } | null = null;
-const freshTiles = (seed: number) => (fresh?.seed === seed ? fresh.tiles : (fresh = { seed, tiles: generate(seed) }).tiles);
+export const freshTiles = (seed: number) => (fresh?.seed === seed ? fresh.tiles : (fresh = { seed, tiles: generate(seed) }).tiles);
 /** The tile at (c, r) in the fresh mine of a seed (what was there before anyone dug). */
 export const freshTile = (seed: number, c: number, r: number) => freshTiles(seed)[r * W + c];
 

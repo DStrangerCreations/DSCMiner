@@ -205,7 +205,7 @@ body { -webkit-user-select: none; user-select: none; }
 input, textarea { -webkit-user-select: text; user-select: text; }
 
 /* UI scale (Options) */
-.hud, .depthmeter, .keys, .prompt, .toasts, .panel, .announce { zoom: var(--ui, 1); }
+.hud, .depthmeter, .keys, .prompt, .toasts, .panel, .announce, .minimap { zoom: var(--ui, 1); }
 
 /* the brand above your money */
 .hud .brand { font: 900 20px ui-monospace, monospace; letter-spacing: .04em; color: #fff; margin-bottom: 2px; }
@@ -383,7 +383,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 
 /* phones: the whole interface a bit smaller, so more of the mine stays visible (the UI scale option still applies) */
 @media (pointer: coarse) and (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
-  .hud, .depthmeter, .keys, .prompt, .toasts, .panel, .announce { zoom: calc(var(--ui, 1) * 0.8); }
+  .hud, .depthmeter, .keys, .prompt, .toasts, .panel, .announce, .minimap { zoom: calc(var(--ui, 1) * 0.8); }
   .touch { zoom: 0.88; }
 }
 
@@ -549,3 +549,33 @@ kbd.py { background: #e8a700; color: #1a1300; }
 
 .panel.is-highscores { width: min(560px, 100%); }
 @media (max-width: 720px) and (min-width: 521px) { .t-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ---------------------------------------------------------------- the map */
+
+/* the minimap in the top-right corner; toasts and the depth meter move down to make room */
+.minimap { position: fixed; right: 14px; top: 14px; width: 210px; height: 140px; display: block; border-radius: 12px; cursor: zoom-in;
+  background: #07080c; border: 2px solid #ffffff2e; box-shadow: 0 8px 24px #0008; image-rendering: pixelated; }
+.minimap:hover { border-color: var(--blue); }
+.minimap[hidden] { display: none; }
+.has-minimap .toasts { top: 168px; }
+.has-minimap .depthmeter { top: calc(50% + 74px); height: min(calc(64vh - 120px), 500px); }
+@media (pointer: coarse) {
+  .minimap { top: 64px; right: max(12px, env(safe-area-inset-right)); width: 156px; height: 104px; }
+  .has-minimap .toasts { top: 180px; }
+}
+
+/* the big map */
+.panel.is-map { width: min(1180px, 100%); }
+.mapwrap { position: relative; }
+.bigmap { display: block; width: 100%; height: min(68vh, 860px); border-radius: 12px; background: #07080c; border: 1px solid var(--line);
+  touch-action: none; cursor: grab; image-rendering: pixelated; }
+.bigmap:active { cursor: grabbing; }
+.mapzoom { position: absolute; right: 10px; top: 10px; display: grid; gap: 6px; }
+.mapzoom button { width: 40px; height: 40px; padding: 0; font: 800 22px/1 system-ui, sans-serif; border-radius: 10px; background: #10121cd9; }
+.mapfoot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.mapbtns { display: flex; gap: 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--dim); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 11px; height: 11px; border-radius: 50%; border: 1px solid #000a; }
+.legend i.dia { border-radius: 2px; transform: rotate(45deg) scale(.85); background: #3fe0ff; }
+.legend i.sq { border-radius: 2px; background: #ffcf3a; }
