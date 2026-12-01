@@ -20,6 +20,10 @@ Deploy: `npm run build` then `firebase deploy --only hosting` (project `dscminer
 - `WASD`: drive and drill in four directions (drive into rock to drill through it)
 - `W`: drive (or drill) up underground; on the surface you can only go left, right and down
 - `I`: inventory · `E`: use a shop on the surface · `M`: map · `Esc`: menu (Resume, Save game, Options)
+- **Dock** (bottom of the screen): your two skill slots (a bar empties while a skill runs and fills up again during
+  the cooldown) and the actions with their keys: drive, bag (a thin bar shows how full your cargo is), use (lights up
+  with the shop's name when you stand at one), map, horn and menu. Every tile can be clicked too, and with a controller
+  it shows the controller's buttons. Phones and tablets use their on-screen buttons instead.
 - **Map:** a minimap in the top-right corner (scroll on it to zoom; Esc → Options → Display turns it off) and a big map
   with `M` (or a click / tap on the minimap). On the big map you scroll or pinch to zoom, drag or use the driving keys
   to move, and the buttons jump back to your tank or show the whole mine. It shows the buildings, your teleports,

@@ -117,6 +117,7 @@ const ui: UI = new UI(game, root, {
   keepLocal: () => cloud.push(game.toSave(), true),
   leaderboard: () => cloud.topScores(),
   myUid: () => cloud.user?.uid ?? null,
+  skill: (slot) => skill(0, slot),
   coop: {
     state: () => ({
       local: controls.p2 === null ? null : deviceName(controls.p2),

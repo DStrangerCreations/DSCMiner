@@ -50,7 +50,10 @@ export interface CoopState {
   signedIn: boolean;
 }
 
-const OPTION_TABS = ["display", "sound", "keyboard", "controller", "account"] as const;
+/** A touch screen: no dock, the on-screen buttons instead. */
+const COARSE = matchMedia("(pointer: coarse)");
+
+const OPTION_TABS =["display", "sound", "keyboard", "controller", "account"] as const;
 
 /** Controller button labels as they are shown on screen. */
 export const PAD_KEY = { a: `<kbd class="pb pa">A</kbd>`, b: `<kbd class="pb pbb">B</kbd>`, x: `<kbd class="pb px">X</kbd>`, y: `<kbd class="pb py">Y</kbd>`, start: `<kbd class="pb">☰</kbd>` };
@@ -66,6 +69,8 @@ export interface UIHooks {
   /** The top of the leaderboard (null when it can't be read), and who you are on it. */
   leaderboard: () => Promise<ScoreRow[] | null>;
   myUid: () => string | null;
+  /** Uses the skill in slot 0 or 1 of your tank (a click on the dock). */
+  skill: (slot: number) => void;
   coop: {
     state: () => CoopState;
     joinLocal: () => void;
@@ -80,10 +85,11 @@ export interface UIHooks {
 export class UI {
   private hud: HTMLElement;
   private hud2: HTMLElement;
-  private hint: HTMLElement;
+  /** The HUD at the bottom: skill slots and actions with their keys. */
+  private dock: HTMLElement;
   private prompt: HTMLElement;
   private toasts: HTMLElement;
-  /** The two skill bars at the bottom of the screen (keyboard and mouse, controller). */
+  /** The two skill slots in the dock at the bottom of the screen. */
   private skillbar: HTMLElement;
   private meter: HTMLElement;
   private announcer: HTMLElement;
@@ -148,11 +154,20 @@ export class UI {
       <div class="depthmeter" aria-hidden="true"></div>
       <canvas class="minimap" hidden aria-label="Minimap: click for the big map"></canvas>
       <div class="announce" aria-live="polite"></div>
-      <div class="skillbar" hidden>
-        <div class="sb" data-sb="0"><kbd class="sb-key"></kbd><span class="sb-name"></span><span class="sb-state"></span><div class="sb-track"><i></i></div></div>
-        <div class="sb" data-sb="1"><kbd class="sb-key"></kbd><span class="sb-name"></span><span class="sb-state"></span><div class="sb-track"><i></i></div></div>
+      <div class="dock" hidden>
+        <div class="dk-skills">
+          <button class="sb" data-dock="skill0" tabindex="-1"><kbd class="sb-key"></kbd><span class="sb-name"></span><span class="sb-state"></span><div class="sb-track"><i></i></div></button>
+          <button class="sb" data-dock="skill1" tabindex="-1"><kbd class="sb-key"></kbd><span class="sb-name"></span><span class="sb-state"></span><div class="sb-track"><i></i></div></button>
+        </div>
+        <div class="dk-acts">
+          <div class="dk drive" aria-hidden="true"><div class="dk-cross" data-dk-drive></div><span>Drive</span></div>
+          <button class="dk" data-dock="inventory" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 12H6.2L5 8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg><span>Bag</span><kbd data-dk-key="inventory"></kbd><i class="dk-fill"><b data-dk-cargo></b></i></button>
+          <button class="dk use" data-dock="interact" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4h6v16h-6"/><path d="M3 12h11"/><path d="M10 8l4 4-4 4"/></svg><span data-dk-use>Use</span><kbd data-dk-key="interact"></kbd></button>
+          <button class="dk" data-dock="map" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg><span>Map</span><kbd data-dk-key="map"></kbd></button>
+          <button class="dk" data-dock="horn" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l7 4.5v-13L7 10H4z"/><path d="M17.5 9a4 4 0 0 1 0 6"/><path d="M20 6.5a7.5 7.5 0 0 1 0 11"/></svg><span>Horn</span><kbd data-dk-key="horn"></kbd></button>
+          <button class="dk" data-dock="menu" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg><span>Menu</span><kbd data-dk-key="menu"></kbd></button>
+        </div>
       </div>
-      <div class="keys"></div>
       <div class="prompt" hidden></div>
       <div class="toasts"></div>
       <div class="title" hidden></div>
@@ -161,8 +176,11 @@ export class UI {
     this.hud2 = $(root, ".hud2");
     this.meter = $(root, ".depthmeter");
     this.announcer = $(root, ".announce");
-    this.hint = $(root, ".keys");
-    this.skillbar = $(root, ".skillbar");
+    this.dock = $(root, ".dock");
+    this.skillbar = $(root, ".dk-skills");
+    // the dock's buttons do what their keys do (mousedown keeps the focus on the game)
+    this.dock.addEventListener("mousedown", (e) => e.preventDefault());
+    this.dock.addEventListener("click", (e) => this.onDock(e));
     this.prompt = $(root, ".prompt");
     this.toasts = $(root, ".toasts");
     this.overlay = $(root, ".overlay");
@@ -383,19 +401,42 @@ export class UI {
     this.toast(`★ Achievement: ${a.name}${roman}${reward ? ` · +${money(reward)}` : ""}`, "ach");
   }
 
+  /** The keys on the dock: the keyboard's (as bound in Options) or the controller's buttons. */
   private refreshHint() {
-    if (this.padMode) {
-      const sk = this.game.players[this.game.me].skills;
-      const boost = sk.map((id, i) => (id ? ` · <kbd class="pb">${i ? "RB" : "LB"}</kbd> ${SKILL_INFO[id].short.toLowerCase()}` : "")).join("");
-      this.hint.innerHTML = `Stick drive &amp; drill · ${PAD_KEY.a} use · ${PAD_KEY.x} inventory${boost} · <kbd class="pb">⧉</kbd> map · ${PAD_KEY.start} menu`;
-      this.last.delete("prompt");
-      return;
+    const pad = this.padMode;
+    const PAD_LABEL: Record<string, [string, string]> = {
+      inventory: ["X", "px"], interact: ["A", "pa"], map: ["⧉", ""], horn: ["Y", "py"], menu: ["☰", ""],
+    };
+    this.dock.classList.toggle("pad", pad);
+    for (const el of this.dock.querySelectorAll<HTMLElement>("[data-dk-key]")) {
+      const a = el.dataset.dkKey!;
+      if (pad) {
+        el.className = `pb ${PAD_LABEL[a][1]}`;
+        el.textContent = PAD_LABEL[a][0];
+      } else {
+        el.className = "";
+        el.textContent = a === "menu" ? "Esc" : keyLabel(keys[a as Action]);
+      }
     }
     const k = (a: Action) => `<kbd>${esc(keyLabel(keys[a]))}</kbd>`;
-    const sk = this.game.players[this.game.me].skills;
-    const boost = sk.map((id, i) => (id ? ` · ${k(i ? "skill2" : "skill1")} ${SKILL_INFO[id].short.toLowerCase()}` : "")).join("");
-    this.hint.innerHTML = `${k("up")}${k("left")}${k("down")}${k("right")} drive &amp; drill · ${k("inventory")} inventory · ${k("interact")} use${boost} · ${k("map")} map · <kbd>Esc</kbd> menu`;
+    $(this.dock, "[data-dk-drive]").innerHTML = pad
+      ? `<kbd class="pb stick">L</kbd>`
+      : `<i></i>${k("up")}<i></i>${k("left")}${k("down")}${k("right")}`;
     this.last.delete("prompt");
+    this.last.delete("sbkeys");
+  }
+
+  /** A click on the dock: the same as pressing that key. */
+  private onDock(e: MouseEvent) {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-dock]");
+    if (!btn || this.titleOpen) return;
+    const g = this.game, what = btn.dataset.dock!;
+    if (what === "skill0" || what === "skill1") {
+      if (!this.kind) this.hooks.skill(what === "skill0" ? 0 : 1);
+    } else if (what === "horn") {
+      if (!this.kind) g.as(g.me, () => g.honk());
+    } else if (what === "menu") this.handleKey("escape", false);
+    else this.handleKey(keys[what as Action], false);
   }
 
   /** The depth meter on the right: a mark at the start of every layer, lit once you've been there. */
@@ -424,10 +465,8 @@ export class UI {
    * The two skill bars: the key, the skill, and a bar that empties while it runs and fills up again
    * during the cooldown. A full, glowing bar means ready.
    */
-  private updateSkillbar(owned: boolean) {
+  private updateSkillbar() {
     const g = this.game;
-    this.skillbar.hidden = !owned;
-    if (!owned) return;
     g.skills.forEach((id, i) => {
       const el = this.skillbar.children[i] as HTMLElement;
       const set = (key: string, value: string, apply: (v: string) => void) => {
@@ -440,8 +479,8 @@ export class UI {
       if (!id) {
         set("state", "empty", () => {
           el.className = "sb empty";
-          $(el, ".sb-name").textContent = "Empty slot";
-          $(el, ".sb-state").textContent = "";
+          $(el, ".sb-name").textContent = g.skills.some(Boolean) ? "Empty slot" : "Skill slot";
+          $(el, ".sb-state").textContent = "Garage";
           ($(el, ".sb-track i") as HTMLElement).style.width = "0%";
         });
         return;
@@ -480,6 +519,11 @@ export class UI {
 
   private updateHud() {
     const g = this.game;
+    const set2 = (key: string, value: string, apply: (v: string) => void) => {
+      if (this.last.get(key) === value) return;
+      this.last.set(key, value);
+      apply(value);
+    };
     const set = (key: string, value: string, prop: "text" | "width" = "text") => {
       if (this.last.get(key) === value) return;
       this.last.set(key, value);
@@ -517,7 +561,15 @@ export class UI {
       }).filter(Boolean).join("\n"));
       boost.classList.toggle("ready", g.skills.some((id) => id && timers(id)[1] <= 0));
     }
-    this.updateSkillbar(owned);
+    this.updateSkillbar();
+    // the dock: hidden on the title screen; the bag shows how full it is, Use lights up next to a shop
+    this.dock.hidden = this.titleOpen;
+    const fill = g.cargoCap ? Math.min(1, g.carried / g.cargoCap) : 0;
+    set2("dkcargo", `${Math.round(fill * 100)}`, (v) => {
+      const bar = $(this.dock, "[data-dk-cargo]");
+      bar.style.width = `${v}%`;
+      bar.parentElement!.classList.toggle("full", fill >= 1);
+    });
     this.hud.classList.toggle("low-fuel", g.fuel < g.tank * 0.2 && !g.creative);
     this.hud.classList.toggle("low-hull", g.hull < 30 && !g.creative);
     const skillSet = g.skills.join(",");
@@ -554,7 +606,11 @@ export class UI {
     if (this.last.get("prompt") !== text) {
       this.last.set("prompt", text);
       this.prompt.innerHTML = text;
-      this.prompt.hidden = !text;
+      // the dock's Use button already shows the shop; the line at the top is for phones and two players on one screen
+      this.prompt.hidden = !text || (locals.length < 2 && !COARSE.matches);
+      const near = this.isOpen() ? null : g.building();
+      this.dock.classList.toggle("near", !!near);
+      $(this.dock, "[data-dk-use]").textContent = near ? near.name.split(" ")[0] : "Use";
     }
   }
 

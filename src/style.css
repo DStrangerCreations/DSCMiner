@@ -37,8 +37,6 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .4em; border-radius: 5
 .hud.low-fuel .fuel .track i, .hud.low-hull .hull .track i { background: var(--red); animation: blink .8s steps(2) infinite; }
 @keyframes blink { 50% { opacity: .45; } }
 
-.keys { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 6px 12px; border-radius: 10px;
-  background: rgba(16, 18, 28, .7); color: var(--dim); font-size: 13px; white-space: nowrap; pointer-events: none; }
 .prompt { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); padding: 8px 16px; border-radius: 12px;
   background: rgba(16, 18, 28, .9); border: 1px solid var(--blue); font-weight: 700; pointer-events: none; }
 .prompt[hidden] { display: none; }
@@ -140,7 +138,7 @@ button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
   .garage { grid-template-columns: 1fr; }
   .garage .show { justify-items: center; }
   .cards { grid-template-columns: 1fr; }
-  .keys { display: none; }
+  .dk.drive { display: none; }
 }
 
 /* inventory: 3 rows of 10 stack slots */
@@ -205,7 +203,7 @@ body { -webkit-user-select: none; user-select: none; }
 input, textarea { -webkit-user-select: text; user-select: text; }
 
 /* UI scale (Options) */
-.hud, .depthmeter, .keys, .prompt, .toasts, .panel, .announce, .minimap { zoom: var(--ui, 1); }
+.hud, .depthmeter, .dock, .prompt, .toasts, .panel, .announce, .minimap { zoom: var(--ui, 1); }
 
 /* the brand above your money */
 .hud .brand { font: 900 20px ui-monospace, monospace; letter-spacing: .04em; color: #fff; margin-bottom: 2px; }
@@ -369,7 +367,6 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .t-menu { position: fixed; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top));
   height: 44px; padding: 0 16px; border-radius: 12px; font-weight: 800; }
 @media (pointer: coarse) {
-  .keys { display: none; }
   .toasts { top: 66px; } /* below the Menu button */
   /* the shop prompt sits low in the middle, above the controls, instead of over the HUD */
   .prompt { top: auto; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 196px); }
@@ -383,7 +380,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 
 /* phones: the whole interface a bit smaller, so more of the mine stays visible (the UI scale option still applies) */
 @media (pointer: coarse) and (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
-  .hud, .depthmeter, .keys, .prompt, .toasts, .panel, .announce, .minimap { zoom: calc(var(--ui, 1) * 0.8); }
+  .hud, .depthmeter, .dock, .prompt, .toasts, .panel, .announce, .minimap { zoom: calc(var(--ui, 1) * 0.8); }
   .touch { zoom: 0.88; }
 }
 
@@ -408,7 +405,7 @@ kbd.py { background: #e8a700; color: #1a1300; }
 .ptag.p1 { background: #0090f8; color: #fff; }
 .ptag.p2 { background: #ffd21f; color: #1a1300; }
 .prompt span + span { margin-left: 18px; }
-.hud.hud2 { top: auto; bottom: 56px; min-width: 200px; }
+.hud.hud2 { top: auto; bottom: 104px; min-width: 200px; }
 .hud.hud2[hidden] { display: none; }
 .hud2 .p2head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .hud2 .p2tag { padding: 1px 7px; border-radius: 6px; font-weight: 900; background: #ffd21f; color: #1a1300; }
@@ -474,26 +471,6 @@ kbd.py { background: #e8a700; color: #1a1300; }
 .toasts { z-index: 30; }
 .toast { padding: 11px 16px; font-size: 15px; }
 
-/* the two skill bars (keyboard, mouse and controller; phones have their own buttons) */
-.skillbar { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: none; zoom: var(--ui, 1); }
-.skillbar[hidden] { display: none; }
-.sb { width: 210px; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 8px; padding: 8px 10px;
-  border-radius: 12px; background: rgba(15, 18, 32, .88); border: 1px solid var(--line); }
-.sb-key { font: 700 11px ui-monospace, monospace; padding: 2px 6px; border-radius: 6px; background: #262c40; color: #fff; }
-.sb-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sb-state { font: 800 12px ui-monospace, monospace; color: var(--dim); }
-.sb-track { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: #262c40; overflow: hidden; }
-.sb-track i { display: block; height: 100%; width: 0; border-radius: inherit; background: #5b6280; transition: width .15s linear; }
-.sb { --c: #ffb02e; }
-.sb.sk-scanner { --c: #3fd6c4; }
-.sb.sk-overdrive { --c: #ffd21f; }
-.sb.on .sb-track i { background: var(--c); }
-.sb.ready { border-color: var(--c); box-shadow: 0 0 12px -4px var(--c); }
-.sb.ready .sb-track i { background: var(--c); }
-.sb.ready .sb-state { color: var(--c); }
-.sb.on .sb-state { color: #fff; }
-.sb.empty { opacity: .55; }
-@media (pointer: coarse) { .skillbar { display: none; } }
 @media (pointer: fine) { .hud .boost { display: none; } }
 
 /* skill upgrades on the garage cards */
@@ -509,7 +486,6 @@ kbd.py { background: #e8a700; color: #1a1300; }
 
 /* lift beacons: remove button next to the teleport button */
 .buyrow.tp .rm { margin-left: 6px; font-size: 12px; padding: 6px 10px; }
-.sb.sk-water { --c: #3fa9ff; }
 /* the bottom of the mine: the label sits just above the end of the bar */
 .dm-mark.end { transform: translateY(-12px); }
 
@@ -579,3 +555,64 @@ kbd.py { background: #e8a700; color: #1a1300; }
 .legend i { width: 11px; height: 11px; border-radius: 50%; border: 1px solid #000a; }
 .legend i.dia { border-radius: 2px; transform: rotate(45deg) scale(.85); background: #3fe0ff; }
 .legend i.sq { border-radius: 2px; background: #ffcf3a; }
+
+/* ---------------------------------------------------------------- the dock (HUD at the bottom) */
+
+/* the same glass panel as the HUD in the top-left corner: skill slots on the left, actions on the right */
+.dock { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px 10px; border-radius: 16px; background: rgba(16, 18, 28, .82); border: 1px solid var(--line);
+  backdrop-filter: blur(6px); box-shadow: 0 10px 30px #0007; zoom: var(--ui, 1); }
+.dock[hidden] { display: none; }
+.dk-skills, .dk-acts { display: flex; gap: 8px; }
+.dk-acts { padding-left: 12px; border-left: 1px solid var(--line); }
+.dock button { font: inherit; }
+
+/* an action tile: icon, name, and its key in the corner */
+.dk { position: relative; width: 58px; height: 54px; padding: 6px 0 0; display: grid; justify-items: center; align-content: center; gap: 3px;
+  border-radius: 11px; background: #1b2031; border: 1px solid var(--line); color: var(--text); cursor: pointer; }
+.dk:hover { border-color: var(--blue); }
+.dk svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dk span { font: 700 10px/1 system-ui, sans-serif; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; max-width: 54px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk > kbd { position: absolute; top: -8px; right: -6px; min-width: 1.5em; font-size: 10px; line-height: 1.5; box-shadow: 0 2px 6px #0008; }
+.dk > kbd.pb { top: -8px; right: -6px; font-size: 11px; }
+/* the bag: a thin bar along the bottom shows how full your cargo is */
+.dk-fill { position: absolute; left: 7px; right: 7px; bottom: 4px; height: 3px; border-radius: 99px; background: #2a3045; overflow: hidden; }
+.dk-fill b { display: block; height: 100%; width: 0; background: var(--yellow); border-radius: inherit; transition: width .2s; }
+.dk-fill.full b { background: var(--red); }
+/* Use lights up next to a shop, and shows its name */
+.dock.near .dk.use { border-color: var(--blue); color: #fff; background: #12305a; box-shadow: 0 0 14px -3px var(--blue); animation: dk-pulse 1.4s ease-in-out infinite; }
+.dock.near .dk.use span { color: #cfe6ff; }
+@keyframes dk-pulse { 50% { box-shadow: 0 0 20px 0 #0090f888; } }
+/* drive: the four keys in a cross */
+.dk.drive { width: 74px; cursor: default; padding-top: 4px; }
+.dk.drive:hover { border-color: var(--line); }
+.dk-cross { display: grid; grid-template-columns: repeat(3, 18px); grid-template-rows: repeat(2, 16px); gap: 2px; justify-content: center; }
+.dk-cross kbd { min-width: 0; padding: 0; font-size: 9px; line-height: 14px; border-bottom-width: 2px; }
+.dock.pad .dk-cross { display: flex; }
+.dk-cross .stick { width: 26px; height: 26px; font-size: 12px; background: #3a4260; }
+
+/* a skill slot: name and state, a bar that empties while it runs and fills during the cooldown */
+.sb { --c: #ffb02e; position: relative; width: 178px; height: 54px; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto;
+  align-content: center; gap: 7px 8px; padding: 4px 12px 0; border-radius: 11px; background: #1b2031; border: 1px solid var(--line);
+  color: var(--text); text-align: left; cursor: pointer; }
+.sb:hover { border-color: var(--c); }
+.sb-key { position: absolute; top: -8px; left: 10px; font-size: 10px; line-height: 1.5; box-shadow: 0 2px 6px #0008; }
+.sb-key.pb { font-size: 11px; }
+.sb-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-state { font: 800 12px ui-monospace, monospace; color: var(--dim); }
+.sb-track { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: #262c40; overflow: hidden; }
+.sb-track i { display: block; height: 100%; width: 0; border-radius: inherit; background: #5b6280; transition: width .15s linear; }
+.sb.sk-scanner { --c: #3fd6c4; }
+.sb.sk-overdrive { --c: #ffd21f; }
+.sb.sk-water { --c: #3fa9ff; }
+.sb.on .sb-track i, .sb.ready .sb-track i { background: var(--c); }
+.sb.ready { border-color: var(--c); box-shadow: 0 0 12px -4px var(--c); }
+.sb.ready .sb-state { color: var(--c); }
+.sb.on .sb-state { color: #fff; }
+.sb.empty { opacity: .5; cursor: default; }
+.sb.empty .sb-state { font: 700 10px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; }
+
+/* smaller screens: narrower skill slots */
+@media (max-width: 1000px) { .sb { width: 158px; } .dk { width: 50px; } .dk.drive { width: 66px; } }
+/* touch screens have their own buttons (and the skill names on them) */
+@media (pointer: coarse) { .dock { display: none; } }
