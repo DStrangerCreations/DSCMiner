@@ -335,6 +335,7 @@ export function encodeWorld(world: World): { dug: string; placed: string; lava: 
 /** Fills every tile in the "yes" runs of `b64` with `tile`. */
 function decodeRuns(world: World, b64: string, tile: number) {
   world.version++;
+  world.changed = null;
   const bytes = fromBase64(b64);
   let i = 0, pos = 0, on = false;
   while (i < bytes.length && pos < world.tiles.length) {
@@ -358,11 +359,19 @@ export function decodeDug(seed: number, b64: string, placed?: string, lava?: str
   return world;
 }
 
+/** More changed tiles than this between two looks of the map, and it simply redraws everything. */
+const MAX_CHANGED = 2048;
+
 export class World {
   readonly tiles: Uint8Array;
   /** Goes up with every change, so an encoding of the mine can be reused until something changes. */
   version = 0;
   encoded: { version: number; data: { dug: string; placed: string; lava: string } } | null = null;
+  /**
+   * The tiles (index r * W + c) changed one by one since the map last looked, so it only redraws those.
+   * null: nobody is keeping track, too much changed, or a save was loaded in one go (the map redraws everything).
+   */
+  changed: number[] | null = null;
 
   constructor(readonly seed: number, data?: Uint8Array) {
     // the fresh mine of a seed is generated once and kept (saving compares against it)
@@ -379,6 +388,10 @@ export class World {
     if (c >= 0 && c < W && r >= 0 && r < H && this.tiles[r * W + c] !== t) {
       this.tiles[r * W + c] = t;
       this.version++;
+      if (this.changed) {
+        if (this.changed.length < MAX_CHANGED) this.changed.push(r * W + c);
+        else this.changed = null;
+      }
     }
   }
 

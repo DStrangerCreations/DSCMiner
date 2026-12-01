@@ -4,6 +4,7 @@
 // Ores, gas pockets, caves and crates further away stay hidden as plain rock.
 
 import type { Game } from "./game";
+import type { World } from "./world";
 import { ITEMS, type ItemId } from "./items";
 import { paintById } from "./paint";
 import { settings } from "./settings";
@@ -15,8 +16,6 @@ import {
 
 /** How far around a dug-out tile you can see (tiles). */
 const SIGHT = 2;
-/** At most this often (seconds) the picture of the mine is rebuilt while you dig. */
-const REBUILD = 0.4;
 /** The minimap: pixels per tile (CSS px), and how often it is redrawn (seconds). */
 const MINI = { min: 2, max: 6, start: 3, every: 1 / 15 };
 /** The big map: pixels per tile when it opens, and the closest zoom. */
@@ -62,8 +61,8 @@ export class MineMap {
     const mat = materialAt(r), hex = ITEMS[ROCK_ITEMS[mat] ?? "basalt"].color;
     return [px(hex, 0.42), px(hex, 0.52), TILE[mat]];
   });
-  private builtFor = { seed: -1, version: -1 };
-  private sinceBuild = REBUILD;
+  /** The mine the picture shows (a new game or a loaded save is a new World). */
+  private builtFor: World | null = null;
   private sinceMini = MINI.every;
   private miniScale = MINI.start;
   /** Where the big map looks (tile coordinates of its middle), its zoom, and whether it follows your tank. Kept between openings. */
@@ -95,10 +94,10 @@ export class MineMap {
     if (!showMini && !this.bigCanvas) return;
     const w = this.game.world;
     if (!w) return;
-    this.sinceBuild += dt;
     this.sinceMini += dt;
-    const newMine = w.seed !== this.builtFor.seed;
-    if (newMine || (w.version !== this.builtFor.version && this.sinceBuild >= REBUILD)) this.build();
+    // a new mine (or a save loaded, or far too much changed at once): everything; otherwise only around what changed
+    if (w !== this.builtFor || !w.changed) this.build();
+    else if (w.changed.length) this.update(w.changed);
     if (showMini && this.sinceMini >= MINI.every) {
       this.sinceMini = 0;
       this.drawMini();
@@ -108,10 +107,47 @@ export class MineMap {
 
   // ---------------------------------------------------------------- the picture of the mine
 
+  /** The colour of tile `i` (in row `r`, column `c`) on the map. */
+  private colour(tiles: Uint8Array, i: number, r: number, c: number): number {
+    const t = tiles[i], [dark, speck, rock] = this.rows[r];
+    if (r < SURF) return t === AIR ? (r >= SURF - 2 ? SKY_LOW : SKY) : TILE[t];
+    if (!this.seen[i]) return (c * 7 + r * 13) % 11 === 0 ? speck : dark;
+    // a gas pocket looks like the rock around it, here too
+    return t === GAS ? rock : TILE[t] || dark;
+  }
+
+  /**
+   * Only the tiles that changed since last time: each one opens up the SIGHT × SIGHT area around it.
+   * Digging a block touches 25 pixels instead of the whole mine.
+   */
+  private update(changed: number[]) {
+    const w = this.game.world, tiles = w.tiles, fresh = freshTiles(w.seed);
+    const { open, seen, pix } = this;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (const i of changed) {
+      const c = i % W, r = (i - c) / W;
+      open[i] = tiles[i] !== fresh[i] ? 1 : 0;
+      const a = Math.max(0, c - SIGHT), b = Math.min(W - 1, c + SIGHT), top = Math.max(0, r - SIGHT), bot = Math.min(H - 1, r + SIGHT);
+      for (let rr = top; rr <= bot; rr++) {
+        for (let cc = a; cc <= b; cc++) {
+          const k = rr * W + cc;
+          if (open[i]) seen[k] = 1;
+          pix[k] = this.colour(tiles, k, rr, cc);
+        }
+      }
+      x0 = Math.min(x0, a); x1 = Math.max(x1, b); y0 = Math.min(y0, top); y1 = Math.max(y1, bot);
+    }
+    changed.length = 0;
+    // only the changed rectangle goes to the picture
+    this.pic.getContext("2d")!.putImageData(this.img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+  }
+
+  /** The whole mine from scratch (a new mine, or a save loaded). */
   private build() {
     const w = this.game.world, tiles = w.tiles, fresh = freshTiles(w.seed);
-    this.builtFor = { seed: w.seed, version: w.version };
-    this.sinceBuild = 0;
+    this.builtFor = w;
+    // from now on the mine keeps a list of what changes, so the map only redraws that
+    w.changed = [];
     const { open, seen, tmp, pix } = this;
     // what the players changed: dug out, beams put down, lava that flowed
     for (let i = 0; i < tiles.length; i++) open[i] = tiles[i] !== fresh[i] ? 1 : 0;
@@ -136,16 +172,7 @@ export class MineMap {
         if (r - SIGHT >= 0) n -= tmp[(r - SIGHT) * W + c];
       }
     }
-    for (let r = 0; r < H; r++) {
-      const o = r * W, [dark, speck, rock] = this.rows[r];
-      for (let c = 0; c < W; c++) {
-        const i = o + c, t = tiles[i];
-        if (r < SURF) pix[i] = t === AIR ? (r >= SURF - 2 ? SKY_LOW : SKY) : TILE[t];
-        else if (!seen[i]) pix[i] = (c * 7 + r * 13) % 11 === 0 ? speck : dark;
-        // a gas pocket looks like the rock around it, here too
-        else pix[i] = t === GAS ? rock : TILE[t] || dark;
-      }
-    }
+    for (let r = 0, i = 0; r < H; r++) for (let c = 0; c < W; c++, i++) pix[i] = this.colour(tiles, i, r, c);
     this.pic.getContext("2d")!.putImageData(this.img, 0, 0);
   }
 
@@ -186,7 +213,7 @@ export class MineMap {
     v.cy = vh >= H ? H / 2 : Math.min(H - vh / 2, Math.max(vh / 2, v.cy));
     // only draw again when something on it changed (the SOS dot blinks)
     const g2 = this.game;
-    const key = [w, h, v.cx.toFixed(2), v.cy.toFixed(2), s.toFixed(3), this.builtFor.version, g2.players.map((_, i) => this.spot(i).join()).join(";"),
+    const key = [w, h, v.cx.toFixed(2), v.cy.toFixed(2), s.toFixed(3), this.game.world.version, g2.players.map((_, i) => this.spot(i).join()).join(";"),
       g2.beacons.length, g2.crates.length, g2.worm ? g2.worm.segs.join() : "", g2.lost ? (performance.now() / 80) | 0 : ""].join("|");
     if (key === this.lastBig) return;
     this.lastBig = key;

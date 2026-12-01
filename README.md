@@ -145,7 +145,7 @@ direction pad and buttons appear.
 | `src/tank.ts` | The drill tank (side and top view), changing per upgrade tier |
 | `src/textures.ts` | Pixel-art textures for rock, ore and cut gems, and the item icons |
 | `src/ui.ts` | HUD and panels: title, pause menu, options, garage, market, fuel station, inventory |
-| `src/minimap.ts` | The minimap and the big map: one pixel per tile, rebuilt only when the mine changed |
+| `src/minimap.ts` | The minimap and the big map: one pixel per tile; digging a block only redraws the 5×5 tiles around it |
 | `src/keys.ts`, `src/settings.ts` | Key bindings and display settings, saved in the browser |
 | `src/cloud.ts` | Google sign-in and cloud saves (Firebase) |
 | `src/touch.ts` | On-screen controls for touch screens |
